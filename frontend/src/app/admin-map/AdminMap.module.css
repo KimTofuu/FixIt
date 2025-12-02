@@ -1,6 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Poppins:wght@400;600;700&display=swap');
-
-.adminReportsRoot {
+.adminMapRoot {
+  --admin-sidebar-width: clamp(11.5rem, 12vw, 13.5rem);
   --ar-bg: #f6f8fb;
   --ar-surface: #ffffff;
   --ar-muted: #6b7280;
@@ -17,88 +16,32 @@
   --font-sans: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
   --font-display: 'Poppins', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
   font-family: var(--font-sans);
-  height: 100vh;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
   color: var(--ar-ink);
   box-sizing: border-box;
   position: relative;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.03), transparent);
 }
 
-
-.adminReportsRoot * { box-sizing: inherit; }
-
-
-.header {
-  position: fixed;
-  top: 0;
-  z-index: 60;
-  background: linear-gradient(180deg, rgba(37,99,235,0.02), transparent);
-  backdrop-filter: blur(6px);
-  border-bottom: 1px solid rgba(15,23,42,0.02);
-  padding: 14px 20px;
-  flex: 0 0 auto;
-  height: 100%;
+.adminMapRoot * {
+  box-sizing: inherit;
 }
 
-.adminNav {
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:space-between;
-  max-width: 1200px;
-  margin: 1rem auto;
-  width: 100%;
+.adminMapMain {
+  margin-left: var(--admin-sidebar-width);
+  min-height: 100vh;
+  padding: clamp(1.5rem, 3vw, 2.5rem);
+  transition: margin-left 220ms ease;
 }
 
-.navLeft { display:flex; align-items:center; gap:20px; }
-.logo { width:160px; height:40px; object-fit:contain; }
-
-
-.hamburger {
-  display: none;
-  width:46px;
-  height:40px;
-  align-items:center;
-  justify-content:center;
-  cursor:pointer;
-  border-radius:8px;
-  background: transparent;
-  border: none;
-  padding: 6px;
-  transition: background 160ms ease;
+@media (max-width: 1023px) {
+  .adminMapMain {
+    margin-left: 0;
+    padding-top: clamp(1.25rem, 3.5vw, 1.8rem);
+  }
 }
-.bar {
-  display:block;
-  width:22px;
-  height:2px;
-  background: var(--ar-muted);
-  margin:4px 0;
-  transition: transform 220ms ease, opacity 220ms ease;
-  border-radius: 2px;
-}
-.hamburger:hover { background: rgba(2,6,23,0.03); }
-.hamburger:focus { outline: 3px solid rgba(37,99,235,0.14); outline-offset: 3px; }
-.hamburger.open .bar:nth-child(1) { transform: translateY(6px) rotate(45deg); }
-.hamburger.open .bar:nth-child(2) { opacity: 0; transform: scaleX(0); }
-.hamburger.open .bar:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
-
-
-.navListUserSide,
-.navList {
-  display:flex;
-  flex-direction: column;
-  align-items:center;
-  gap:2rem;
-  list-style:none;
-  margin:0;
-  padding:0;
-  margin-top: 5rem;
-}
-.navLink { color: var(--ar-ink); text-decoration:none; padding:8px 12px; border-radius:10px; font-weight:600; }
-.activeNavItem .navLink { background: rgba(37,99,235,0.08); color:var(--ar-accent); }
-.adminProfileLink { display:inline-flex; align-items:center; }
-.adminProfilePic { width:36px; height:36px; border-radius:999px; object-fit:cover; border:1px solid rgba(2,6,23,0.06); }
 
 
 /* Main layout */
@@ -142,49 +85,114 @@
 /* Floating stats: vertical column on the left, centered vertically */
 .reportsStats {
   display:flex;
-  flex-direction:column;
-  gap: 12px;
-  width: auto;
-  flex: 0 0 auto;
+  flex-direction:row;
+  align-items:stretch;
+  gap: clamp(0.75rem, 2vw, 1.1rem);
+  flex-wrap: wrap;
 }
 
 /* Floating modifier */
 .floatingStats {
   position: fixed;
-  margin-left: 10rem;
-  top: 10%;
-  transform: translateY(-50%);
-  z-index: 110;
-  display:flex;
-  flex-direction:row;
-  gap: 12px;
+  top: clamp(1.4rem, 4vw, 2.1rem);
+  left: calc(var(--admin-sidebar-width) + clamp(0.75rem, 1.8vw, 1.5rem));
+  transform: none;
+  z-index: 120;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: clamp(0.75rem, 2vw, 1.1rem);
+  flex-wrap: wrap;
   pointer-events: auto;
 }
 
-/* Ensure the stat cards are compact and accessible */
+/* Ensure the stat cards stay compact and elevated */
 .statCard {
-  border-radius: 12px;
-  padding: 14px 18px;
+  position: relative;
+  isolation: isolate;
+  border-radius: 16px;
+  padding: 14px 16px;
   display:flex;
   flex-direction:column;
-  gap:6px;
-  box-shadow: 0 8px 24px rgba(2,6,23,0.06);
+  gap: 10px;
   cursor: pointer;
-  transition: box-shadow 140ms ease, opacity 120ms ease;
-  min-width: 140px;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+  min-width: clamp(130px, 11vw, 180px);
   text-align: left;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+  background: #ffffff;
+  overflow: hidden;
 }
-.statCard h3 { margin:0; font-size:0.95rem; color: rgba(255,255,255,0.95); }
-.statCard h1 { margin:0; font-size:1.25rem; }
+
+.statCard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(circle at top right, rgba(255,255,255,0.35), transparent 60%);
+  transition: opacity 200ms ease;
+  z-index: -1;
+}
+
+.statCard:hover {
+  transform: translateY(-6px);
+  box-shadow: 0 24px 58px rgba(15, 23, 42, 0.18);
+}
+
+.statCard:hover::after {
+  opacity: 1;
+}
+
+.statCard h3 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(15, 23, 42, 0.55);
+}
+
+.statCard h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.8vw, 1.75rem);
+  font-family: var(--font-display);
+  color: inherit;
+}
+
+.statCardReported {
+  background: linear-gradient(135deg, #f97316 0%, #ef4444 50%, #b91c1c 100%);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #ffffff;
+}
+
+.statCardProcessing {
+  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 45%, #b45309 100%);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #ffffff;
+}
+
+.statCardResolved {
+  background: linear-gradient(135deg, #34d399 0%, #10b981 45%, #047857 100%);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #ffffff;
+}
+
+.statCardReported h3,
+.statCardProcessing h3,
+.statCardResolved h3 {
+  color: rgba(255, 255, 255, 0.75);
+}
 
 /* Hover and active */
-.statCard:hover { transform: translateY(-4px); }
 .activeCard {
-  box-shadow: 0 12px 36px rgba(2,6,23,0.08);
-  transform: translateY(-2px);
+  box-shadow: 0 26px 60px rgba(37, 99, 235, 0.22);
+  transform: translateY(-4px);
 }
 
 /* Map — base style */
+
 .map {
   width: 100%;
   height: 100%;
@@ -192,17 +200,40 @@
   overflow: hidden;
   background: linear-gradient(180deg,#eef2ff,#ffffff);
   border: none;
-  margin-top: -4.5rem;
-  margin-left: -2rem;
+  margin: 0;
 }
 
 /* Full-page map under header */
 .mapFull {
   position: fixed;
-  left: 13rem;
-  right: 0;
-  bottom: 0;
+  left: calc(var(--admin-sidebar-width) + clamp(0rem, 0.4vw, 0.3rem));
+  right: clamp(0.75rem, 2.2vw, 1.5rem);
+  top: 0;
+  bottom: clamp(0.9rem, 3vw, 1.6rem);
   z-index: 1;
+  border-radius: 24px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 34px 70px rgba(15, 23, 42, 0.18);
+}
+
+@media (max-width: 1023px) {
+  .floatingStats {
+    position: absolute;
+    top: clamp(6.5rem, 16vw, 8.5rem);
+    left: clamp(1rem, 6vw, 1.6rem);
+    right: clamp(1rem, 6vw, 1.6rem);
+    justify-content: center;
+    gap: clamp(0.6rem, 3vw, 0.9rem);
+  }
+
+  .mapFull {
+    left: clamp(0.3rem, 2.6vw, 0.9rem);
+    right: clamp(0.75rem, 4.5vw, 1.5rem);
+    top: clamp(9rem, 20vw, 12rem);
+    bottom: clamp(0.85rem, 6vw, 1.5rem);
+    border-radius: 20px;
+  }
 }
 
 /* Leaflet compatibility — ensure the map container and tiles fill the area */
@@ -218,78 +249,56 @@
   outline-offset: 3px;
 }
 
-/* --- Media queries: cover many breakpoints --- */
-
 /* Extra large screens (>= 1600px) */
 @media (min-width: 1600px) {
-  .floatingStats { left: 32px; }
-  .statCard { min-width: 180px; padding: 16px 20px; }
-  .statCard h1 { font-size: 1.6rem; }
+  .statCard { min-width: 190px; padding: 16px 20px; }
+  .statCard h1 { font-size: 1.9rem; }
 }
 
 /* Large desktop (1441 - 1599) */
 @media (min-width: 1441px) and (max-width: 1599px) {
-  .floatingStats { left: 28px; }
-  .statCard { min-width: 170px; }
-  .mapFull { top: calc(var(--header-height)); }
+  .statCard { min-width: 180px; }
 }
 
 /* Desktop (1025 - 1440) */
 @media (min-width: 1025px) and (max-width: 1440px) {
-  .floatingStats { left: 22px; }
-  .statCard { min-width: 160px; }
+  .statCard { min-width: 165px; }
 }
 
 /* Small laptops / large tablets (769 - 1024) */
 @media (min-width: 769px) and (max-width: 1024px) {
-  .floatingStats { left: 18px; }
   .statCard { min-width: 150px; }
 }
 
 /* Tablets portrait / small screens (641 - 768) */
 @media (min-width: 641px) and (max-width: 768px) {
-  .floatingStats { left: 12px; transform: translateY(-50%); }
-  .statCard { min-width: 140px; padding: 12px 14px; }
-  .mapFull { top: calc(var(--header-height)); }
+  .floatingStats { transform: translateY(-16px); }
+  .statCard { min-width: 145px; padding: 14px 16px; }
 }
 
 /* Mobile landscape (481 - 640) */
 @media (min-width: 481px) and (max-width: 640px) {
-  .floatingStats {
-    left: 10px;
-    gap: 10px;
-  }
-  .statCard { min-width: 120px; padding: 10px 12px; }
-  .hamburger { display: flex; }
-  .navListUserSide { display: none; }
-  .navListUserSide.open { display: flex; flex-direction: column; }
+  .floatingStats { gap: 10px; }
+  .statCard { min-width: 140px; padding: 14px 16px; }
 }
 
-/* Mobile portrait (<= 480px) — collapse to a compact vertical pill stack */
+/* Mobile portrait (<= 480px) */
 @media (max-width: 480px) {
-  .floatingStats {
-    left: 8px;
-    gap: 8px;
-  }
+  .floatingStats { gap: 8px; }
   .statCard {
-    min-width: 110px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    box-shadow: 0 6px 18px rgba(2,6,23,0.06);
+    min-width: 130px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    box-shadow: 0 18px 36px rgba(15, 23, 42, 0.14);
   }
-  .statCard h3 { font-size: 0.9rem; }
-  .statCard h1 { font-size: 1rem; }
-  .hamburger { display: flex; }
-  .navListUserSide { display: none; }
-  .navListUserSide.open { display: flex; flex-direction: column; }
+  .statCard h3 { font-size: 0.78rem; }
+  .statCard h1 { font-size: 1.25rem; }
 }
 
 /* Narrow phones and very small devices (<= 360px) */
 @media (max-width: 360px) {
-  .floatingStats { left: 6px; gap: 6px; }
-  .statCard { min-width: 100px; padding: 8px 10px; }
-  .statCard h3 { font-size: 0.82rem; }
-  .statCard h1 { font-size: 0.95rem; }
+  .floatingStats { gap: 6px; }
+  .statCard { min-width: 118px; padding: 12px; }
 }
 
 /* Legacy compatibility: map fallback inside normal flow */

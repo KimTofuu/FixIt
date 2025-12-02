@@ -38,7 +38,7 @@ interface Report {
   location?: string;
   description?: string;
   status: "Pending" | "In Progress" | string;
-  images?: string[]; // ✅ Array of images
+  images?: string[]; // Array of images
   image?: string | null;
   latitude?: string | number;
   longitude?: string | number;
@@ -46,6 +46,8 @@ interface Report {
   priority?: "urgent" | "not urgent" | string;
   category?: string;
   createdAt?: string | Date;
+  geoTagged?: boolean;
+  geoTaggedAt?: string;
 }
 
 interface UserProfile {
@@ -150,6 +152,7 @@ export default function UserMyReportsPage() {
 
   // Add Report modal state (from user-map)
   const [addModalVisible, setAddModalVisible] = useState(false);
+  const [showAddConfirm, setShowAddConfirm] = useState(false);
   const [isAddSubmitting, setIsAddSubmitting] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [reportForm, setReportForm] = useState({
@@ -157,7 +160,7 @@ export default function UserMyReportsPage() {
     description: "",
     category: "",
     isUrgent: false,
-    images: [] as File[], // ✅ Changed to array
+    images: [] as File[], // Use array to support multiple files
     address: "",
     latitude: "",
     longitude: "",
@@ -165,8 +168,9 @@ export default function UserMyReportsPage() {
 
   const addModalMapRef = useRef<any | null>(null);
   const addModalMarkerRef = useRef<any | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
 
-  // ✅ Update editForm for multiple images
+  // Update editForm for multiple images
   const [editForm, setEditForm] = useState({
     _id: "",
     title: "",
@@ -174,10 +178,10 @@ export default function UserMyReportsPage() {
     location: "",
     latitude: "",
     longitude: "",
-    imageFiles: [] as File[], // ✅ Changed to array
-    imagePreviews: [] as string[], // ✅ Array of previews
-    existingImages: [] as string[], // ✅ Existing images from DB
-    removeImages: [] as string[], // ✅ Images to remove
+    imageFiles: [] as File[], // Array of new files
+    imagePreviews: [] as string[], // Generated preview URLs
+    existingImages: [] as string[], // Images already stored
+    removeImages: [] as string[], // Images flagged for removal
     priority: "not urgent",
     category: "",
   });
@@ -185,6 +189,7 @@ export default function UserMyReportsPage() {
   const [editImagePreviews, setEditImagePreviews] = useState<string[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [addPreviewIndex, setAddPreviewIndex] = useState(0);
+  const [isToolbarVisible, setIsToolbarVisible] = useState(true);
 
   const editMapRef = useRef<HTMLDivElement | null>(null);
   const [LRef, setLRef] = useState<any>(null);
@@ -197,6 +202,7 @@ export default function UserMyReportsPage() {
 
   const currentUserId = userProfile?._id || userProfile?.id || null;
   const currentUserEmail = userProfile?.email ? userProfile.email.toLowerCase() : null;
+  const showFloatingReportBtn = !isToolbarVisible && !addModalVisible && !editModalVisible;
 
   const getCommenterFirstName = (comment: ReportComment) => {
     if (comment.fName && comment.fName.trim().length > 0) {
@@ -450,7 +456,7 @@ export default function UserMyReportsPage() {
         });
         if (res.ok) {
           const data = await res.json();
-          console.log("✅ User profile loaded:", data);
+          console.log("User profile loaded:", data);
 
           const normalizedProfile: UserProfile = {
             ...data,
@@ -525,6 +531,25 @@ export default function UserMyReportsPage() {
   }, [API]);
 
   useEffect(() => {
+    const target = toolbarRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsToolbarVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0, rootMargin: "-8px 0px 0px 0px" }
+    );
+
+    observer.observe(target);
+
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
     (async () => {
       if (typeof window !== "undefined") {
         const leafletModule = await import("leaflet");
@@ -561,6 +586,31 @@ export default function UserMyReportsPage() {
     document.addEventListener("click", handleClickAway);
     return () => document.removeEventListener("click", handleClickAway);
   }, [openCommentMenu]);
+
+  useEffect(() => {
+    if (openMenuId === null) return;
+
+    const handleClickAway = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.closest(`[data-report-menu-index="${openMenuId}"]`)) {
+        return;
+      }
+      setOpenMenuId(null);
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenMenuId(null);
+      }
+    };
+
+    document.addEventListener("click", handleClickAway);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("click", handleClickAway);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [openMenuId]);
 
   // Initialize map for Add Report modal when it opens
   useEffect(() => {
@@ -617,7 +667,7 @@ export default function UserMyReportsPage() {
     };
   }, [addModalVisible, LRef]);
 
-  // ✅ Replace handleAddImageChange
+  // Replace handleAddImageChange
   const handleAddImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
 
@@ -670,7 +720,7 @@ export default function UserMyReportsPage() {
     }
   };
 
-  // ✅ Update removeAddImage to handle individual removal
+  // Update removeAddImage to handle individual removal
   const removeAddImage = (index: number) => {
     setReportForm((prev) => ({
       ...prev,
@@ -693,28 +743,50 @@ export default function UserMyReportsPage() {
     });
   };
 
-  const handleAddReportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateAddReportForm = () => {
     if (!reportForm.category) {
       toast.error("Please select a category.");
-      return;
+      return false;
     }
 
     if (reportForm.images.length === 0) {
       toast.error("Please upload at least one image.");
-      return;
+      return false;
     }
 
+    if (!reportForm.title.trim()) {
+      toast.error("Give your report a clear title.");
+      return false;
+    }
+
+    if (!reportForm.address.trim()) {
+      toast.error("Please provide the location of the issue.");
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleAddReportSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isAddSubmitting) return;
+    if (!validateAddReportForm()) return;
+    setShowAddConfirm(true);
+  };
+
+  const submitAddReport = async () => {
+    if (isAddSubmitting) return;
+
+    setShowAddConfirm(false);
     setIsAddSubmitting(true);
 
     try {
       const formData = new FormData();
-      formData.append("title", reportForm.title);
+      formData.append("title", reportForm.title.trim());
       formData.append("description", reportForm.description);
       formData.append("category", reportForm.category);
       formData.append("isUrgent", String(reportForm.isUrgent));
       
-      // ✅ Append multiple images
       reportForm.images.forEach((image) => {
         formData.append("images", image);
       });
@@ -736,7 +808,6 @@ export default function UserMyReportsPage() {
         toast.success("Report submitted successfully!");
         setReports((prev) => [createdReport, ...prev]);
         
-        // ✅ Reset form
         setReportForm({ 
           title: "", 
           description: "", 
@@ -760,6 +831,11 @@ export default function UserMyReportsPage() {
     } finally {
       setIsAddSubmitting(false);
     }
+  };
+
+  const handleCancelAddConfirm = () => {
+    if (isAddSubmitting) return;
+    setShowAddConfirm(false);
   };
 
   async function getAddressFromCoords(lat: number, lng: number): Promise<string | null> {
@@ -798,11 +874,11 @@ export default function UserMyReportsPage() {
         popupAnchor: [1, -34],
       });
 
-      let marker = L.marker([lat, lng], { icon: customPin }).addTo(map);
+      const marker = L.marker([lat, lng], { icon: customPin }).addTo(map);
       setEditMarker(marker);
 
-      map.on("click", async (e: any) => {
-        const { lat, lng } = e.latlng;
+      map.on("click", async (event: any) => {
+        const { lat, lng } = event.latlng;
         marker.setLatLng([lat, lng]);
 
         const address = await getAddressFromCoords(lat, lng);
@@ -820,11 +896,20 @@ export default function UserMyReportsPage() {
     if (!editModalVisible && editMap) {
       try {
         editMap.remove();
-      } catch (e) {}
+      } catch (error) {
+        console.warn("Failed to remove edit map", error);
+      }
       setEditMap(null);
       setEditMarker(null);
     }
-  }, [editModalVisible, LRef]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [LRef, editModalVisible]);
+
+  useEffect(() => {
+    if (!addModalVisible) {
+      setShowAddConfirm(false);
+    }
+  }, [addModalVisible]);
 
   // Add this function after your other handler functions, before the return statement
 
@@ -906,7 +991,7 @@ export default function UserMyReportsPage() {
     confirmDelete(report._id, index);
   };
 
-  // ✅ Update handleEditClick
+  // Update handleEditClick
   const handleEditClick = (report: Report) => {
     const existingImages = report.images && report.images.length > 0 
       ? report.images 
@@ -939,7 +1024,7 @@ export default function UserMyReportsPage() {
     }, 250);
   };
 
-  // ✅ Add handler for edit image changes
+  // Add handler for edit image changes
   const onEditImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     const totalImages = editForm.existingImages.length + editForm.imageFiles.length + files.length;
@@ -973,7 +1058,7 @@ export default function UserMyReportsPage() {
     });
   };
 
-  // ✅ Remove existing image
+  // Remove existing image
   const handleRemoveExistingImage = (imageUrl: string, index: number) => {
     setEditForm({
       ...editForm,
@@ -983,7 +1068,7 @@ export default function UserMyReportsPage() {
     setEditImagePreviews(editImagePreviews.filter((_, i) => i !== index));
   };
 
-  // ✅ Remove new image preview
+  // Remove new image preview
   const handleRemoveNewImage = (index: number) => {
     const actualIndex = index - editForm.existingImages.length;
     const newImageFiles = editForm.imageFiles.filter((_, i) => i !== actualIndex);
@@ -1013,12 +1098,12 @@ export default function UserMyReportsPage() {
     if (editForm.latitude) formData.append("latitude", String(editForm.latitude));
     if (editForm.longitude) formData.append("longitude", String(editForm.longitude));
     
-    // ✅ Append new images
+    // Append new images
     editForm.imageFiles.forEach((file) => {
       formData.append("images", file);
     });
 
-    // ✅ Send images to remove
+    // Send images to remove
     if (editForm.removeImages.length > 0) {
       formData.append("removeImages", JSON.stringify(editForm.removeImages));
     }
@@ -1053,6 +1138,26 @@ export default function UserMyReportsPage() {
     const text = `${r.user?.fName ?? ""} ${r.user?.lName ?? ""} ${r.title} ${r.location} ${r.description}`.toLowerCase();
     return text.includes(search.toLowerCase());
   });
+
+  const totalReports = reports.length;
+  const resolvedReports = reports.filter((report) =>
+    (report.status || "").toLowerCase().includes("resolve")
+  ).length;
+  const inProgressReports = reports.filter((report) =>
+    /(progress|process|pending)/i.test(report.status || "")
+  ).length;
+  const geoTaggedReports = reports.filter((report) => report.geoTagged).length;
+  const urgentReports = reports.filter((report) => {
+    const priority = (report.priority || "").toLowerCase();
+    const status = (report.status || "").toLowerCase();
+    return priority.includes("urgent") || status.includes("urgent");
+  }).length;
+  const displayName = (userProfile?.fName || "").split(" ")[0] || "there";
+  const locationLabel = userProfile?.barangay
+    ? ` in ${userProfile.barangay}`
+    : userProfile?.municipality
+    ? ` in ${userProfile.municipality}`
+    : "";
 
   const confirmDelete = (id: string, index: number) => {
     setDeleteTarget({ id, index });
@@ -1138,29 +1243,47 @@ export default function UserMyReportsPage() {
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label="Toggle menu"
           >
-            ☰
+            <i className="fa-solid fa-bars" aria-hidden="true"></i>
           </button>
 
           <ul
             className={`${styles.navList} ${menuOpen ? styles.open : ""}`}
             onClick={() => setMenuOpen(false)}
           >
-            <li><Link href="/user-map" className={`${styles.navLink} ${pathname === '/user-map' ? styles.active : ''}`}>Map</Link></li>
-            <li><Link href="/user-feed" className={`${styles.navLink} ${pathname === '/user-feed' ? styles.active : ''}`}>Feed</Link></li>
-            <li><Link href="/user-myreports" className={`${styles.navLink} ${pathname === '/user-myreports' ? styles.active : ''}`}>My Reports</Link></li>
             <li>
-              <Link href="/user-profile" className={styles.profileLink}>
-                <img 
-                  src={profilePicUrl} 
-                  alt="User Profile" 
-                  className={styles.profilePic}
-                  style={{ 
-                    width: '44px', 
-                    height: '44px', 
-                    borderRadius: '8px',
-                    objectFit: 'cover'
-                  }}
-                />
+              <Link href="/user-map" className={`${styles.navLink} ${pathname === '/user-map' ? styles.active : ''}`}>
+                <i className="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                <span>Map</span>
+              </Link>
+            </li>
+            <li>
+              <Link href="/user-feed" className={`${styles.navLink} ${pathname === '/user-feed' ? styles.active : ''}`}>
+                <i className="fa-solid fa-newspaper" aria-hidden="true"></i>
+                <span>Feed</span>
+              </Link>
+            </li>
+            <li>
+              <Link href="/user-myreports" className={`${styles.navLink} ${pathname === '/user-myreports' ? styles.active : ''}`}>
+                <i className="fa-solid fa-flag" aria-hidden="true"></i>
+                <span>My Reports</span>
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/user-profile"
+                className={`${styles.profileLink} ${pathname === '/user-profile' ? styles.activeProfile : ''}`}
+              >
+                <span className={styles.profileAvatar}>
+                  <img
+                    src={profilePicUrl}
+                    alt="User profile"
+                    onError={(event) => {
+                      (event.target as HTMLImageElement).src = defaultProfilePic;
+                    }}
+                  />
+                </span>
+                <span className={styles.profileText}>Profile</span>
+                <i className="fa-solid fa-chevron-right" aria-hidden="true"></i>
               </Link>
             </li>
           </ul>
@@ -1174,7 +1297,7 @@ export default function UserMyReportsPage() {
               onClick={handleDismissProfileBanner}
               aria-label="Dismiss profile reminder"
             >
-              ✕
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <div className={styles.bannerContent}>
               <p className={styles.bannerText}>
@@ -1193,24 +1316,115 @@ export default function UserMyReportsPage() {
 
       <main className={styles.pageWrap}>
         <div className={styles.feedContainer}>
-          <div className={styles.toolbar} role="toolbar" aria-label="Reports toolbar">
+          <div
+            className={styles.toolbar}
+            role="toolbar"
+            aria-label="Reports toolbar"
+            ref={toolbarRef}
+          >
             <div className={styles.toolbarInner}>
-              <button
-                className={`${styles.reportBtn}`}
-                onClick={() => setAddModalVisible(true)}
-              >
-                + Add Report
-              </button>
-
-              <input
-                type="text"
-                className={styles.searchInput}
-                placeholder="Search reports..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+              <div className={styles.toolbarActions}>
+                <button
+                  type="button"
+                  className={styles.reportBtn}
+                  onClick={() => setAddModalVisible(true)}
+                >
+                  <i className="fa-solid fa-circle-plus" aria-hidden="true"></i>
+                  <span>New Report</span>
+                </button>
+                <Link className={styles.secondaryAction} href="/user-feed">
+                  <i className="fa-solid fa-newspaper" aria-hidden="true"></i>
+                  <span>Community Feed</span>
+                </Link>
+              </div>
+              <div className={styles.toolbarSearch}>
+                <div className={styles.searchField}>
+                  <i className={`fa-solid fa-magnifying-glass ${styles.searchIcon}`} aria-hidden="true"></i>
+                  <input
+                    type="text"
+                    className={styles.searchInput}
+                    placeholder="Search by title, location, or status"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
+                <span className={styles.toolbarPill}>
+                  Showing {filteredReports.length} of {totalReports}
+                </span>
+              </div>
             </div>
           </div>
+          <section className={styles.hero} aria-labelledby="myReportsHeroTitle">
+            <div className={styles.heroContent}>
+              <div className={styles.heroHeading}>
+                <span className={styles.heroKicker}>Hello, {displayName}</span>
+                <h1 id="myReportsHeroTitle" className={styles.heroTitle}>
+                  Manage your reports{locationLabel}
+                </h1>
+                <p className={styles.heroSubtitle}>
+                  Review what you have submitted, track statuses, and refine updates before the authorities respond.
+                </p>
+                <div className={styles.heroActions}>
+                  <button
+                    type="button"
+                    className={styles.reportBtn}
+                    onClick={() => setAddModalVisible(true)}
+                  >
+                    <i className="fa-solid fa-circle-plus" aria-hidden="true"></i>
+                    <span>Create report</span>
+                  </button>
+                  <Link className={styles.secondaryAction} href="/user-map">
+                    <i className="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                    <span>View on map</span>
+                  </Link>
+                  <span className={`${styles.toolbarPill} ${styles.heroNote}`}>
+                    {geoTaggedReports} geo-tagged insights for faster validation
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className={styles.heroStats}>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-clipboard-list"></i>
+                </span>
+                <span className={styles.statValue}>{totalReports}</span>
+                <span className={styles.statLabel}>Reports submitted</span>
+              </div>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-arrows-rotate"></i>
+                </span>
+                <span className={styles.statValue}>{inProgressReports}</span>
+                <span className={styles.statLabel}>In progress</span>
+              </div>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-circle-check"></i>
+                </span>
+                <span className={styles.statValue}>{resolvedReports}</span>
+                <span className={styles.statLabel}>Resolved</span>
+              </div>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-bolt"></i>
+                </span>
+                <span className={styles.statValue}>{urgentReports}</span>
+                <span className={styles.statLabel}>Marked urgent</span>
+              </div>
+            </div>
+          </section>
+          {showFloatingReportBtn && (
+            <button
+              type="button"
+              className={styles.floatingReportBtn}
+              onClick={() => setAddModalVisible(true)}
+              aria-label="Add a new report"
+            >
+              <i className="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+              <span>New Report</span>
+            </button>
+          )}
           <section className={styles.feedList} id="user-myreports">
             <div className={styles.myreportsColumn}>
 
@@ -1245,7 +1459,10 @@ export default function UserMyReportsPage() {
                             </div>
                           </div>
                         </div>
-                        <div className={styles.cardActions}>
+                        <div
+                          className={styles.cardActions}
+                          data-report-menu-index={i}
+                        >
                           <button
                             type="button"
                             className={`btn btnSecondary ${styles.kebabBtn}`}
@@ -1299,6 +1516,21 @@ export default function UserMyReportsPage() {
 
                           <p className={styles.reportLocation} title={report.location || ''}>
                             <i className="fa-solid fa-location-dot"></i> {report.location}
+                            {report.geoTagged && (
+                              <span className={styles.geoBadge} title="Location captured via GPS">
+                                <i className="fa-solid fa-location-dot" aria-hidden="true"></i> Geo-tagged
+                              </span>
+                            )}
+                            {report.latitude && report.longitude && (
+                              <a
+                                href={`https://www.google.com/maps?q=${report.latitude},${report.longitude}`}
+                                target="_blank"
+                                rel="noopener"
+                                className={styles.mapsLink}
+                              >
+                                Open Map
+                              </a>
+                            )}
                           </p>
 
                           <div className={styles.statusPriorityRow}>
@@ -1540,7 +1772,7 @@ export default function UserMyReportsPage() {
               onClick={closeCommenterModal}
               aria-label="Close commenter details"
             >
-              ✕
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <div className={styles.commenterHeader}>
               {activeCommenter.profilePicture ? (
@@ -1594,7 +1826,9 @@ export default function UserMyReportsPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className={styles.commentConfirmHeader}>
-              <span className={styles.commentConfirmIcon} aria-hidden="true">🗑️</span>
+              <span className={styles.commentConfirmIcon} aria-hidden="true">
+                <i className="fa-solid fa-trash-can"></i>
+              </span>
               <div>
                 <h3 id="deleteCommentTitle" className={styles.commentConfirmTitle}>Delete comment?</h3>
                 <p className={styles.commentConfirmSubtitle}>This action cannot be undone.</p>
@@ -1620,7 +1854,8 @@ export default function UserMyReportsPage() {
                 className={styles.commentConfirmDelete}
                 onClick={handleConfirmDeleteComment}
               >
-                Delete
+                <i className="fa-solid fa-trash-can" aria-hidden="true"></i>
+                <span>Delete</span>
               </button>
             </div>
           </div>
@@ -1686,7 +1921,7 @@ export default function UserMyReportsPage() {
                     onChange={handleAddImageChange}
                   />
                   
-                  {/* ✅ Image Preview Carousel */}
+                  {/* Image preview carousel */}
                   <div className={`${styles.addImagePreviewGrid} ${imagePreviews.length ? styles.addHasImages : ""}`}>
                     {imagePreviews.length > 0 ? (
                       <div className={styles.addPreviewFrame}>
@@ -1742,7 +1977,7 @@ export default function UserMyReportsPage() {
                           onClick={() => removeAddImage(addPreviewIndex)}
                           aria-label="Remove image"
                         >
-                          ✖
+                          <i className="fa-solid fa-xmark" aria-hidden="true"></i>
                         </button>
                       </div>
                     ) : (
@@ -1758,16 +1993,79 @@ export default function UserMyReportsPage() {
 
               <div className={styles.formRight}>
                 <label className={styles.inputLabel} htmlFor="add-address">Location</label>
-                <input
-                  className={styles.input}
-                  type="text"
-                  id="add-address"
-                  name="address"
-                  placeholder="Search or click on map"
-                  value={reportForm.address}
-                  onChange={(e) => setReportForm({ ...reportForm, address: e.target.value })}
-                  required
-                />
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                  <input
+                    className={styles.input}
+                    type="text"
+                    id="add-address"
+                    name="address"
+                    placeholder="Search or click on map"
+                    value={reportForm.address}
+                    onChange={(e) => setReportForm({ ...reportForm, address: e.target.value })}
+                    required
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className={`btn btnSecondary ${styles.geolocateBtn}`}
+                    onClick={() => {
+                      if (!navigator.geolocation) {
+                        toast.error('Geolocation not supported');
+                        return;
+                      }
+                      toast.info('Getting your location...');
+                      navigator.geolocation.getCurrentPosition(async (pos) => {
+                        const { latitude, longitude, accuracy } = pos.coords;
+                        try {
+                          const address = await getAddressFromCoords(latitude, longitude);
+                          setReportForm(prev => ({
+                            ...prev,
+                            address: address || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
+                            latitude: latitude.toFixed(6),
+                            longitude: longitude.toFixed(6)
+                          }));
+                          const addrInput = document.getElementById('add-address') as HTMLInputElement | null;
+                          const latInput = document.getElementById('add-latitude') as HTMLInputElement | null;
+                          const lngInput = document.getElementById('add-longitude') as HTMLInputElement | null;
+                          if (addrInput) addrInput.value = address || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+                          if (latInput) latInput.value = latitude.toFixed(6);
+                          if (lngInput) lngInput.value = longitude.toFixed(6);
+                          if (addModalMapRef.current) {
+                            addModalMapRef.current.setView([latitude, longitude], 16);
+                            if (addModalMarkerRef.current) {
+                              addModalMarkerRef.current.setLatLng([latitude, longitude]);
+                            } else {
+                              const L = LRef;
+                              if (L) {
+                                const customPin = L.icon({ iconUrl: '/images/pin.png', iconSize: [25,41], iconAnchor: [12,41] });
+                                addModalMarkerRef.current = L.marker([latitude, longitude], { icon: customPin }).addTo(addModalMapRef.current);
+                              }
+                            }
+                          }
+                          toast.success(`Location detected (±${Math.round(accuracy)}m)`);
+                        } catch {
+                          toast.error('Failed to reverse geocode location');
+                        }
+                      }, (err) => {
+                        if (err.code === err.PERMISSION_DENIED) toast.error('Location permission denied');
+                        else if (err.code === err.TIMEOUT) toast.error('Location request timed out');
+                        else toast.error('Unable to get location');
+                      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+                    }}
+                    title="Use my current location"
+                    style={{
+                      padding: '8px 16px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      whiteSpace: 'nowrap',
+                      minWidth: 'fit-content'
+                    }}
+                  >
+                    <i className="fa-solid fa-location-crosshairs"></i>
+                    <span>Use My Location</span>
+                  </button>
+                </div>
                 <input type="hidden" id="add-latitude" name="latitude" />
                 <input type="hidden" id="add-longitude" name="longitude" />
                 <div id="add-modal-map" className={styles.modalMap}></div>
@@ -1794,6 +2092,89 @@ export default function UserMyReportsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showAddConfirm && (
+        <div
+          className={`${styles.modal} ${styles.confirmBackdrop}`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirmAddTitle"
+          onClick={handleCancelAddConfirm}
+        >
+          <div
+            className={styles.modalConfirmCard}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={styles.confirmClose}
+              onClick={handleCancelAddConfirm}
+              aria-label="Cancel submission"
+            >
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+            <div className={styles.confirmHeader}>
+              <span className={styles.confirmIcon} aria-hidden="true">
+                <i className="fa-solid fa-clipboard-check"></i>
+              </span>
+              <div>
+                <h3 id="confirmAddTitle" className={styles.confirmTitle}>Submit this report?</h3>
+                <p className={styles.confirmSubtitle}>
+                  Make sure the report details are accurate. You can go back and revise anything before sending.
+                </p>
+              </div>
+            </div>
+            <ul className={styles.confirmList}>
+              <li>
+                <span className={styles.confirmLabel}>Title</span>
+                <span className={styles.confirmValue}>{reportForm.title || "Not provided"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Category</span>
+                <span className={styles.confirmValue}>{reportForm.category || "Not selected"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Location</span>
+                <span className={styles.confirmValue}>{reportForm.address || "No location set"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Coordinates</span>
+                <span className={styles.confirmValue}>
+                  {reportForm.latitude && reportForm.longitude
+                    ? `${reportForm.latitude}, ${reportForm.longitude}`
+                    : "No pin placed"}
+                </span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Attachments</span>
+                <span className={styles.confirmValue}>{reportForm.images.length} image{reportForm.images.length === 1 ? "" : "s"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Urgency</span>
+                <span className={styles.confirmValue}>{reportForm.isUrgent ? "Marked urgent" : "Standard priority"}</span>
+              </li>
+            </ul>
+            <div className={styles.confirmActions}>
+              <button
+                type="button"
+                className={styles.confirmSecondary}
+                onClick={handleCancelAddConfirm}
+                disabled={isAddSubmitting}
+              >
+                Review details
+              </button>
+              <button
+                type="button"
+                className={styles.confirmPrimary}
+                onClick={submitAddReport}
+                disabled={isAddSubmitting}
+              >
+                {isAddSubmitting ? "Submitting…" : "Submit report"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1885,7 +2266,7 @@ export default function UserMyReportsPage() {
                             }}
                             aria-label="Remove image"
                           >
-                            ✖
+                            <i className="fa-solid fa-xmark" aria-hidden="true"></i>
                           </button>
                         </div>
                       );
@@ -1940,7 +2321,7 @@ export default function UserMyReportsPage() {
         </div>
       )}
 
-      {/* ✅ Image Lightbox Modal */}
+      {/* Image lightbox modal */}
       {lightboxOpen && (
         <div className={styles.lightboxBackdrop} onClick={closeLightbox}>
           <div className={styles.lightboxContainer} onClick={(e) => e.stopPropagation()}>
@@ -1950,7 +2331,7 @@ export default function UserMyReportsPage() {
               onClick={closeLightbox}
               aria-label="Close lightbox"
             >
-              <i className="fa-solid fa-times"></i>
+              <i className="fa-solid fa-xmark"></i>
             </button>
 
             {/* Previous Button */}

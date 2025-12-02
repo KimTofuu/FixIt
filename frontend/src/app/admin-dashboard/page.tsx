@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Head from "next/head";
-import Image from "next/image";
 import styles from "./AdminDashboard.module.css";
 import AdminNavbar from "@/components/AdminNavbar";
 import { useRouter } from "next/navigation";
@@ -188,51 +186,79 @@ export default function AdminDashboardPage() {
   const maxTypeCount = Math.max(...issueTypes.map((i) => i.count), 1);
   const maxLocCount = Math.max(...locations.map((i) => i.count), 1);
 
+  const totalReports = counts.awaiting + counts.reported + counts.processing + counts.resolved;
+  const formatPercentOfTotal = (value: number) => {
+    if (!totalReports) return "0.0";
+    return ((value / totalReports) * 100).toFixed(1);
+  };
+
+  const metricCards = [
+    {
+      key: "awaiting" as const,
+      label: "Awaiting Approval",
+      sub: "Reports needing review",
+      value: counts.awaiting,
+      meta: `${formatPercentOfTotal(counts.awaiting)}% of total`,
+      icon: "fa-hourglass-half",
+      className: styles.awaitingCard,
+    },
+    {
+      key: "reported" as const,
+      label: "Reported",
+      sub: "New reports",
+      value: counts.reported,
+      meta: `${formatPercentOfTotal(counts.reported)}% new`,
+      icon: "fa-circle-plus",
+      className: styles.reportedCard,
+    },
+    {
+      key: "processing" as const,
+      label: "Processing",
+      sub: "In-progress",
+      value: counts.processing,
+      meta: `${formatPercentOfTotal(counts.processing)}% in progress`,
+      icon: "fa-screwdriver-wrench",
+      className: styles.processingCard,
+    },
+    {
+      key: "resolved" as const,
+      label: "Resolved",
+      sub: "Closed cases",
+      value: counts.resolved,
+      meta: `${formatPercentOfTotal(counts.resolved)}% resolved`,
+      icon: "fa-circle-check",
+      className: styles.resolvedCard,
+    },
+  ];
+
+  useEffect(() => {
+    document.title = "FixIt PH - Admin Dashboard";
+  }, []);
+
   return (
-    <>
-      <Head>
-        <title>FixIt PH - Admin Dashboard</title>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Poppins:wght@400;600&display=swap" rel="stylesheet" />
-        <script src="https://kit.fontawesome.com/830b39c5c0.js" crossOrigin="anonymous" defer></script>
-      </Head>
+    <div className={styles.adminRoot}>
+      <AdminNavbar active="dashboard" />
 
-      <div className={styles.adminRoot}>
-        <AdminNavbar active="dashboard" />
-
-        <main className={styles.dashboardMain}>
+      <main className={styles.dashboardMain}>
           <div className={styles.grid}>
             <section className={styles.statsCardRow} aria-label="Key metrics">
-              <article className={`${styles.metricCard} ${styles.awaiting}`}>
-                <div className={styles.metricHeader}>
-                  <h4>Awaiting Approval</h4>
-                  <span className={styles.metricSub}>Reports needing review</span>
-                </div>
-                <div className={styles.metricValue}>{counts.awaiting}</div>
-              </article>
-
-              <article className={`${styles.metricCard} ${styles.reported}`}>
-                <div className={styles.metricHeader}>
-                  <h4>Reported</h4>
-                  <span className={styles.metricSub}>New reports</span>
-                </div>
-                <div className={styles.metricValue}>{counts.reported}</div>
-              </article>
-
-              <article className={`${styles.metricCard} ${styles.processing}`}>
-                <div className={styles.metricHeader}>
-                  <h4>Processing</h4>
-                  <span className={styles.metricSub}>In-progress</span>
-                </div>
-                <div className={styles.metricValue}>{counts.processing}</div>
-              </article>
-
-              <article className={`${styles.metricCard} ${styles.resolved}`}>
-                <div className={styles.metricHeader}>
-                  <h4>Resolved</h4>
-                  <span className={styles.metricSub}>Closed this month</span>
-                </div>
-                <div className={styles.metricValue}>{counts.resolved}</div>
-              </article>
+              {metricCards.map((card) => (
+                <article key={card.key} className={`${styles.metricCard} ${card.className}`}>
+                  <div className={styles.metricCardTop}>
+                    <span className={styles.metricIcon} aria-hidden="true">
+                      <i className={`fa-solid ${card.icon}`}></i>
+                    </span>
+                    <div className={styles.metricHeader}>
+                      <h4>{card.label}</h4>
+                      <span className={styles.metricSub}>{card.sub}</span>
+                    </div>
+                  </div>
+                  <div className={styles.metricValueRow}>
+                    <span className={styles.metricValue}>{card.value}</span>
+                    <span className={styles.metricMeta}>{card.meta}</span>
+                  </div>
+                </article>
+              ))}
             </section>
 
             <section className={styles.largeCard} aria-label="Most problematic area and sparkline">
@@ -351,8 +377,7 @@ export default function AdminDashboardPage() {
               </div>
             </section>
           </div>
-        </main>
-      </div>
-    </>
+      </main>
+    </div>
   );
 }

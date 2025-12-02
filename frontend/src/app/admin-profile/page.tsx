@@ -36,6 +36,10 @@ export default function ProfilePage() {
   const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
   useEffect(() => {
+    document.title = "FixIt PH - Admin Profile";
+  }, []);
+
+  useEffect(() => {
       const token = localStorage.getItem('token');
       if (!token) {
         router.push('/login');

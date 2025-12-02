@@ -25,7 +25,6 @@ interface ReportComment {
   createdAt?: string;
   editedAt?: string | Date | null;
 }
-
 interface User {
   fName: string;
   lName: string;
@@ -53,7 +52,7 @@ interface Report {
   originalReportId?: string;
   createdAt?: string;
   updatedAt?: string;
-  // ✅ Add resolution proof fields
+  // Add resolution proof fields
   resolutionDescription?: string;
   proofImages?: string[];
   resolvedBy?: {
@@ -560,13 +559,13 @@ export default function AdminReportsPage() {
   };
 
   const nextImage = () => {
-    setCurrentImageIndex((prev) => 
+    setCurrentImageIndex((prev) =>
       prev === currentReportImages.length - 1 ? 0 : prev + 1
     );
   };
 
   const prevImage = () => {
-    setCurrentImageIndex((prev) => 
+    setCurrentImageIndex((prev) =>
       prev === 0 ? currentReportImages.length - 1 : prev - 1
     );
   };
@@ -864,10 +863,32 @@ export default function AdminReportsPage() {
               {isLoading ? (
                 <AdminLoader message="Loading reports..." className={styles.loadingText} />
               ) : filteredReports.length > 0 ? (
-                filteredReports.map((r) => (
-                  <div className={styles.adminReportCard} key={r._id}>
+                filteredReports.map((r) => {
+                  const isResolvedView = activeStatus === "resolved";
+                  const originalImages = isResolvedView
+                    ? (r.images && r.images.length > 0)
+                      ? r.images
+                      : r.imageUrl
+                      ? [r.imageUrl]
+                      : r.image
+                      ? [r.image]
+                      : []
+                    : [];
+                  const proofImages = isResolvedView ? r.proofImages || [] : [];
+                  const resolvedByName = isResolvedView && r.resolvedBy
+                    ? [r.resolvedBy.fName, r.resolvedBy.lName].filter(Boolean).join(" ").trim()
+                    : "";
+                  const hasResolutionDetails = Boolean(
+                    r.resolutionDescription || resolvedByName || r.resolvedAt
+                  );
+
+                  return (
+                    <div
+                      className={`${styles.adminReportCard} ${isResolvedView ? styles.resolvedCard : ""}`}
+                      key={r._id}
+                    >
                     <div className={styles.reportsRow}>
-                      <div className={styles.reportMain}>
+                      <div className={`${styles.reportMain} ${isResolvedView ? styles.resolvedReportMain : ""}`}>
                         <div className={styles.reportMetaRow}>
                           <Image
                             src={
@@ -908,6 +929,19 @@ export default function AdminReportsPage() {
                         </p>
                         <p className={styles.reportDetails}>{r.description}</p>
 
+                        {isResolvedView && (
+                          <div className={styles.resolvedInfoRow}>
+                            <span className={styles.resolvedBadge}>
+                              <i className="fa-solid fa-circle-check" aria-hidden="true" /> Resolved
+                            </span>
+                            {r.resolvedAt && (
+                              <span className={styles.resolvedDate}>
+                                Closed {new Date(r.resolvedAt).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
                         {activeStatus === "awaiting-approval" ? (
                           <div className={styles.approvalActions}>
                             <button
@@ -938,6 +972,37 @@ export default function AdminReportsPage() {
                           </div>
                         )}
 
+                        {isResolvedView && originalImages.length > 0 && (
+                          <div className={styles.resolvedOriginalImages}>
+                            <h5 className={styles.resolvedImageSectionTitle}>
+                              <i className="fa-solid fa-image"></i> Original Report Images
+                            </h5>
+                            <div className={styles.resolvedOriginalGallery}>
+                              {originalImages.slice(0, 4).map((img, idx) => (
+                                <div
+                                  key={idx}
+                                  className={`${styles.reportImageItem} ${styles.resolvedOriginalItem}`}
+                                  onClick={() => openLightbox(originalImages, idx)}
+                                >
+                                  <img
+                                    src={img}
+                                    alt={`Original Image ${idx + 1}`}
+                                    className={styles.inlineImage}
+                                    onError={(e) => {
+                                      (e.target as HTMLImageElement).src = "/images/broken-streetlights.jpg";
+                                    }}
+                                  />
+                                  {idx === 3 && originalImages.length > 4 && (
+                                    <div className={styles.imageOverlay}>
+                                      <span className={styles.overlayText}>+{originalImages.length - 3}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {activeStatus === "pending" && (
                           <div className={styles.reportToAuthoritiesWrap}>
                             <button
@@ -950,58 +1015,23 @@ export default function AdminReportsPage() {
                         )}
                       </div>
 
-                      <div className={styles.reportImage}>
+                      <div className={`${styles.reportImage} ${isResolvedView ? styles.resolvedMedia : ""}`}>
                         {(() => {
-                          // ✅ For resolved reports, show both original images and proof images
-                          if (activeStatus === "resolved") {
-                            const originalImages = (r.images && r.images.length > 0)
-                              ? r.images
-                              : r.imageUrl
-                              ? [r.imageUrl]
-                              : r.image
-                              ? [r.image]
-                              : [];
+                          // For resolved reports, keep proof visuals and resolution summary in the side column
+                          if (isResolvedView) {
+                            const hasProofImages = proofImages.length > 0;
 
-                            const proofImages = r.proofImages || [];
+                            if (!hasProofImages && !hasResolutionDetails) {
+                              return (
+                                <div className={styles.noImageProvided}>No resolution proof provided</div>
+                              );
+                            }
 
                             return (
                               <div className={styles.resolvedImagesContainer}>
-                                {/* Original Images */}
-                                {originalImages.length > 0 && (
-                                  <div className={styles.resolvedImageSection}>
-                                    <h5 className={styles.resolvedImageSectionTitle}>
-                                      <i className="fa-solid fa-image"></i> Original Report Images
-                                    </h5>
-                                    <div className={styles.reportImageGallery}>
-                                      {originalImages.slice(0, 4).map((img, idx) => (
-                                        <div
-                                          key={idx}
-                                          className={styles.reportImageItem}
-                                          onClick={() => openLightbox(originalImages, idx)}
-                                          style={{ position: 'relative', cursor: 'pointer' }}
-                                        >
-                                          <img
-                                            src={img}
-                                            alt={`Original Image ${idx + 1}`}
-                                            className={styles.inlineImage}
-                                            onError={(e) => {
-                                              (e.target as HTMLImageElement).src = "/images/broken-streetlights.jpg";
-                                            }}
-                                          />
-                                          {idx === 3 && originalImages.length > 4 && (
-                                            <div className={styles.imageOverlay}>
-                                              <span className={styles.overlayText}>+{originalImages.length - 3}</span>
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-
                                 {/* Resolution Proof Images */}
-                                {proofImages.length > 0 && (
-                                  <div className={styles.resolvedImageSection} style={{ marginTop: '16px' }}>
+                                {hasProofImages && (
+                                  <div className={styles.resolvedImageSection}>
                                     <h5 className={styles.resolvedImageSectionTitle}>
                                       <i className="fa-solid fa-circle-check" style={{ color: '#10b981' }}></i> Resolution Proof
                                     </h5>
@@ -1033,30 +1063,17 @@ export default function AdminReportsPage() {
                                 )}
 
                                 {/* Resolution Description */}
-                                {r.resolutionDescription && (
-                                  <div className={styles.resolutionDescription} style={{ marginTop: '16px' }}>
+                                {hasResolutionDetails && (
+                                  <div className={`${styles.resolvedImageSection} ${styles.resolutionDescriptionCard}`}>
                                     <h5 className={styles.resolvedImageSectionTitle}>
                                       <i className="fa-solid fa-clipboard-check"></i> Resolution Details
                                     </h5>
-                                    <p style={{ 
-                                      fontSize: '0.95rem', 
-                                      lineHeight: '1.6',
-                                      color: '#334155',
-                                      background: '#f8fafc',
-                                      padding: '12px',
-                                      borderRadius: '6px',
-                                      borderLeft: '3px solid #10b981'
-                                    }}>
-                                      {r.resolutionDescription}
-                                    </p>
-                                    {r.resolvedBy && (
-                                      <p style={{ 
-                                        fontSize: '0.875rem', 
-                                        color: '#64748b',
-                                        marginTop: '8px',
-                                        fontStyle: 'italic'
-                                      }}>
-                                        Resolved by: {r.resolvedBy.fName} {r.resolvedBy.lName}
+                                    {r.resolutionDescription && (
+                                      <p className={styles.resolutionText}>{r.resolutionDescription}</p>
+                                    )}
+                                    {(resolvedByName || r.resolvedAt) && (
+                                      <p className={styles.resolvedByLine}>
+                                        {resolvedByName ? `Resolved by: ${resolvedByName}` : "Resolved"}
                                         {r.resolvedAt && ` on ${new Date(r.resolvedAt).toLocaleString()}`}
                                       </p>
                                     )}
@@ -1066,7 +1083,7 @@ export default function AdminReportsPage() {
                             );
                           }
 
-                          // ✅ For non-resolved reports, show normal images
+                          // For non-resolved reports, show normal images
                           const allImages = (r.images && r.images.length > 0)
                             ? r.images
                             : r.imageUrl
@@ -1146,7 +1163,10 @@ export default function AdminReportsPage() {
                             const editedLabel = c.editedAt ? new Date(c.editedAt).toLocaleString() : null;
 
                             return (
-                              <li key={c._id ?? `${r._id}-comment-${idx}`} className={styles.commentItem}>
+                              <li
+                                key={c._id ?? `${r._id}-comment-${idx}`}
+                                className={styles.commentItem}
+                              >
                                 <div className={styles.commentHeader}>
                                   <div className={styles.commentHeaderMain}>
                                     <button
@@ -1185,7 +1205,7 @@ export default function AdminReportsPage() {
                                           );
                                         }}
                                       >
-                                        <span className={styles.commentMenuIcon} aria-hidden="true">⋮</span>
+                                        <i className={`${styles.commentMenuIcon} fa-solid fa-ellipsis-vertical`} aria-hidden="true"></i>
                                       </button>
 
                                       {openCommentMenu === commentMenuKey && (
@@ -1267,7 +1287,8 @@ export default function AdminReportsPage() {
                       </div>
                     )}
                   </div>
-                ))
+                );
+              })
               ) : (
                 <p className={styles.noReportsText}>No reports found</p>
               )}
@@ -1293,7 +1314,7 @@ export default function AdminReportsPage() {
               onClick={closeCommenterModal}
               aria-label="Close commenter details"
             >
-              ✕
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <div className={styles.commenterHeader}>
               {activeCommenter.profilePicture ? (
@@ -1356,7 +1377,7 @@ export default function AdminReportsPage() {
             {pendingDeleteComment.commentText && (
               <blockquote className={styles.commentConfirmQuote}>
                 {pendingDeleteComment.commentText.length > 160
-                  ? `${pendingDeleteComment.commentText.slice(0, 160)}…`
+                  ? `${pendingDeleteComment.commentText.slice(0, 160)}...`
                   : pendingDeleteComment.commentText}
               </blockquote>
             )}
@@ -1489,7 +1510,7 @@ export default function AdminReportsPage() {
         </div>
       )}
 
-      {/* ✅ Image Lightbox Modal */}
+      {/* Image lightbox modal */}
       {lightboxOpen && (
         <div className={styles.lightboxBackdrop} onClick={closeLightbox}>
           <div className={styles.lightboxContainer} onClick={(e) => e.stopPropagation()}>
@@ -1646,7 +1667,7 @@ export default function AdminReportsPage() {
                         }}
                         aria-label="Remove image"
                       >
-                        ✕
+                        <i className="fa-solid fa-xmark" aria-hidden="true"></i>
                       </button>
                     </div>
                   ))}

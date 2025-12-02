@@ -2,8 +2,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
-import Head from "next/head";
-import Image from "next/image";
 import AdminLoader from "@/components/AdminLoader";
 import styles from "./admin-users.module.css";
 import AdminNavbar from "@/components/AdminNavbar";
@@ -80,19 +78,20 @@ export default function AdminUserListPage() {
       const usersData = await usersRes.json();
       const statsData = await statsRes.json();
 
-      console.log("✅ Fetched users:", usersData.length);
-      console.log("✅ Stats:", statsData);
-
       setUsers(usersData);
       setStats(statsData);
     } catch (err: any) {
-      console.error("❌ Fetch error:", err);
+      console.error("Fetch error:", err);
       setError(err?.message || "Failed to load data");
       toast.error("Failed to load user data");
     } finally {
       setLoading(false);
     }
   }, [API, router]);
+
+  useEffect(() => {
+    document.title = "FixIt PH - Admin Users";
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -177,7 +176,7 @@ export default function AdminUserListPage() {
       
       void fetchData();
     } catch (err: any) {
-      console.error("❌ Suspend error:", err);
+      console.error("Suspend error:", err);
       setError(err?.message || "Could not suspend user");
       toast.error(err?.message || "Failed to suspend user");
     } finally {
@@ -213,7 +212,7 @@ export default function AdminUserListPage() {
       
       void fetchData();
     } catch (err: any) {
-      console.error("❌ Unsuspend error:", err);
+      console.error("Unsuspend error:", err);
       toast.error(err?.message || "Failed to unsuspend user");
     } finally {
       setActionLoading(false);
@@ -264,17 +263,10 @@ export default function AdminUserListPage() {
   };
 
   return (
-    <>
-      <Head>
-        <title>FixIt PH - Admin Users</title>
-        <link href="https://fonts.googleapis.com/css?family=Inter" rel="stylesheet" />
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-      </Head>
+    <div className={styles.adminUsersRoot}>
+      <AdminNavbar active="users" />
 
-      <div className={styles.adminUsersRoot}>
-        <AdminNavbar active="users" />
-
-        <main className={styles.adminUsersMain}>
+      <main className={styles.adminUsersMain}>
           <div className={styles.headerRow}>
             <div className={styles.controls}>   
               <div className={styles.searchWrap}>
@@ -285,12 +277,12 @@ export default function AdminUserListPage() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className={styles.searchInput}
                 />
-                <i className="fa fa-search" aria-hidden />
+                <i className="fa-solid fa-magnifying-glass" aria-hidden />
               </div>
 
-              <button className={styles.btn} onClick={handleExport}>
-                <i className="fa fa-download" style={{ marginRight: "8px" }}></i>
-                Export
+              <button className={styles.exportButton} onClick={handleExport}>
+                <i className="fa-solid fa-file-arrow-down" aria-hidden="true"></i>
+                Export Data
               </button>
             </div>
           </div>
@@ -426,7 +418,7 @@ export default function AdminUserListPage() {
                     setUserToSuspend(null);
                     setSuspendReason("");
                   }} className={styles.linkBtn}>
-                    <i className="fa fa-times"></i>
+                    <i className="fa-solid fa-xmark"></i>
                   </button>
                 </div>
 
@@ -471,7 +463,7 @@ export default function AdminUserListPage() {
                 <div className={styles.modalHeader}>
                   <h3>User Details</h3>
                   <button onClick={() => setViewingUser(null)} className={styles.linkBtn}>
-                    <i className="fa fa-times"></i>
+                    <i className="fa-solid fa-xmark"></i>
                   </button>
                 </div>
 
@@ -534,7 +526,7 @@ export default function AdminUserListPage() {
                       className={`${styles.btn} ${styles.btnSuccess}`}
                       disabled={actionLoading}
                     >
-                      <i className="fa fa-undo" style={{ marginRight: "8px" }}></i>
+                      <i className="fa-solid fa-rotate-left" style={{ marginRight: "8px" }}></i>
                       {actionLoading ? "Unsuspending..." : "Unsuspend User"}
                     </button>
                   ) : (
@@ -546,7 +538,7 @@ export default function AdminUserListPage() {
                       className={`${styles.btn} ${styles.btnWarning}`}
                       disabled={actionLoading}
                     >
-                      <i className="fa fa-ban" style={{ marginRight: "8px" }}></i>
+                      <i className="fa-solid fa-ban" style={{ marginRight: "8px" }}></i>
                       Suspend User
                     </button>
                   )}
@@ -554,8 +546,7 @@ export default function AdminUserListPage() {
               </div>
             </div>
           )}
-        </main>
-      </div>
-    </>
+      </main>
+    </div>
   );
 }

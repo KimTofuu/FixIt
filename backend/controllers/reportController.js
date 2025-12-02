@@ -130,8 +130,19 @@ exports.createReport = async (req, res) => {
 
     // ✅ Fix: Get userId correctly from authenticated user
     const userId = req.user?.userId || req.user?.id || req.userId;
-    
-    if (!userId) {
+    const mongoose = require('mongoose');
+    let userObjectId;
+    try {
+      userObjectId = new mongoose.Types.ObjectId(userId);
+    } catch (e) {
+      console.error('❌ Invalid userId, cannot convert to ObjectId:', userId);
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid user ID.'
+      });
+    }
+
+    if (!userObjectId) {
       console.error('❌ User ID not found in request. req.user:', req.user);
       return res.status(401).json({
         success: false,
@@ -139,7 +150,7 @@ exports.createReport = async (req, res) => {
       });
     }
 
-    console.log('👤 Creating report for user:', userId);
+    console.log('👤 Creating report for user:', userObjectId);
 
     // ✅ Parse coordinates
     const parsedLat = latitude ? parseFloat(latitude) : null;
@@ -188,7 +199,7 @@ exports.createReport = async (req, res) => {
     }
 
     const report = new Report({
-      user: userId,
+      user: userObjectId,
       title,
       description,
       category,
@@ -220,10 +231,14 @@ exports.createReport = async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Create report error:', error);
+    console.error('❌ Error stack:', error.stack);
+    console.error('❌ Request body:', req.body);
+    console.error('❌ Request files:', req.files);
     res.status(500).json({
       success: false,
       message: 'Failed to create report',
-      error: error.message
+      error: error.message,
+      details: error.stack
     });
   }
 };

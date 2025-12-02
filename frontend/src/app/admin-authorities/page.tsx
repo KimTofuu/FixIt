@@ -20,6 +20,9 @@ interface AuthoritiesByCategory {
 
 export default function AdminAuthoritiesPage() {
   const router = useRouter();
+  useEffect(() => {
+    document.title = "FixIt PH - Authorities";
+  }, []);
   const [authorities, setAuthorities] = useState<Authority[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Record<string, string>>({});
