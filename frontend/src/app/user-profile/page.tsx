@@ -60,7 +60,7 @@ const normalizeProfilePicture = (incoming: unknown): ProfileData["profilePicture
   return { url: "", public_id: "" };
 };
 
-const normalizeReputation = (incoming: any): NonNullable<ProfileData["reputation"]> => {
+const normalizeReputation = (incoming: unknown): NonNullable<ProfileData["reputation"]> => {
   const fallback = {
     points: 0,
     level: "Newcomer",
@@ -75,38 +75,80 @@ const normalizeReputation = (incoming: any): NonNullable<ProfileData["reputation
     return fallback;
   }
 
-  const safeBadges: Badge[] = Array.isArray(incoming.badges)
-    ? incoming.badges.map((badge: any) => ({
-        name: badge?.name || "Badge",
-        icon: badge?.icon || "🏅",
-        earnedAt: badge?.earnedAt || "",
-        _id: badge?._id || badge?.id,
-      }))
-    : [];
+  const source = incoming as Record<string, unknown>;
+
+  const rawBadges = Array.isArray(source.badges) ? source.badges : [];
+  const safeBadges: Badge[] = rawBadges
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") {
+        return null;
+      }
+      const badgeSource = entry as Record<string, unknown>;
+      const name = typeof badgeSource.name === "string" && badgeSource.name.trim() ? badgeSource.name : "Badge";
+      const icon = typeof badgeSource.icon === "string" && badgeSource.icon.trim() ? badgeSource.icon : "🏅";
+      const earnedAt = typeof badgeSource.earnedAt === "string" ? badgeSource.earnedAt : "";
+      const idCandidate = badgeSource._id ?? badgeSource.id;
+      const badgeId = typeof idCandidate === "string" ? idCandidate : undefined;
+
+      return {
+        name,
+        icon,
+        earnedAt,
+        _id: badgeId,
+      } satisfies Badge;
+    })
+    .filter((badge): badge is Badge => Boolean(badge));
+
+  const toNumber = (value: unknown, fallbackValue: number) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallbackValue;
+  };
 
   return {
-    points: Number(incoming.points ?? fallback.points),
-    level: incoming.level || fallback.level,
+    points: toNumber(source.points, fallback.points),
+    level: typeof source.level === "string" && source.level.trim() ? source.level : fallback.level,
     badges: safeBadges,
-    totalReports: Number(incoming.totalReports ?? fallback.totalReports),
-    verifiedReports: Number(incoming.verifiedReports ?? fallback.verifiedReports),
-    resolvedReports: Number(incoming.resolvedReports ?? fallback.resolvedReports),
-    helpfulVotes: Number(incoming.helpfulVotes ?? fallback.helpfulVotes),
+    totalReports: toNumber(source.totalReports, fallback.totalReports),
+    verifiedReports: toNumber(source.verifiedReports, fallback.verifiedReports),
+    resolvedReports: toNumber(source.resolvedReports, fallback.resolvedReports),
+    helpfulVotes: toNumber(source.helpfulVotes, fallback.helpfulVotes),
   };
 };
 
-const normalizeProfileData = (data: any): ProfileData => ({
-  _id: data?._id || data?.id || "",
-  fName: data?.fName || "",
-  lName: data?.lName || "",
-  email: data?.email || "",
-  barangay: data?.barangay || "",
-  municipality: data?.municipality || "",
-  contact: data?.contact || "",
-  contactVerified: Boolean(data?.contactVerified),
-  profilePicture: normalizeProfilePicture(data?.profilePicture),
-  reputation: normalizeReputation(data?.reputation),
-});
+const normalizeProfileData = (data: unknown): ProfileData => {
+  if (!data || typeof data !== "object") {
+    return {
+      _id: "",
+      fName: "",
+      lName: "",
+      email: "",
+      barangay: "",
+      municipality: "",
+      contact: "",
+      contactVerified: false,
+      profilePicture: normalizeProfilePicture(undefined),
+      reputation: normalizeReputation(undefined),
+    };
+  }
+
+  const source = data as Record<string, unknown>;
+  const stringOrEmpty = (value: unknown) => (typeof value === "string" ? value : "");
+
+  const idCandidate = source._id ?? source.id;
+
+  return {
+    _id: typeof idCandidate === "string" ? idCandidate : "",
+    fName: stringOrEmpty(source.fName),
+    lName: stringOrEmpty(source.lName),
+    email: stringOrEmpty(source.email),
+    barangay: stringOrEmpty(source.barangay),
+    municipality: stringOrEmpty(source.municipality),
+    contact: stringOrEmpty(source.contact),
+    contactVerified: Boolean(source.contactVerified),
+    profilePicture: normalizeProfilePicture(source.profilePicture),
+    reputation: normalizeReputation(source.reputation),
+  };
+};
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -218,6 +260,11 @@ export default function ProfilePage() {
       console.error("Save profile error:", err);
       toast.error("Network error");
     }
+  };
+
+  const handleCancelEdit = () => {
+    setIsEditing(false);
+    void fetchProfile();
   };
 
   // Handle profile picture upload
@@ -593,6 +640,41 @@ export default function ProfilePage() {
   }
 
   const profilePicUrl = profile?.profilePicture?.url || defaultProfilePic;
+  const levelLabel = profile.reputation?.level || "Newcomer";
+  const levelColor = getLevelColor(levelLabel);
+  const locationSegments = [profile.barangay, profile.municipality].filter(
+    (segment): segment is string => Boolean(segment && segment.trim())
+  );
+  const locationText = locationSegments.length
+    ? locationSegments.join(", ")
+    : "Add your location to help nearby responders";
+  const badgesCount = profile.reputation?.badges?.length ?? 0;
+  const heroStats = [
+    {
+      label: "Reports filed",
+      value: profile.reputation?.totalReports ?? 0,
+      icon: "📝",
+    },
+    {
+      label: "Verified reports",
+      value: profile.reputation?.verifiedReports ?? 0,
+      icon: "✅",
+    },
+    {
+      label: "Resolved cases",
+      value: profile.reputation?.resolvedReports ?? 0,
+      icon: "🔧",
+    },
+    {
+      label: "Helpful votes",
+      value: profile.reputation?.helpfulVotes ?? 0,
+      icon: "👍",
+    },
+  ];
+  const contactSummary = profile.contact?.trim() || "No contact number yet";
+  const contactStatusText = profile.contactVerified
+    ? "Verified contact number"
+    : "Verify your number to receive SMS alerts";
 
   return (
     <div className={styles.page}>
@@ -635,36 +717,39 @@ export default function ProfilePage() {
           >
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-map' ? styles.active : ''}`} href="/user-map">
-                Map
+                <i className="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                <span>Map</span>
               </Link>
             </li>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-feed' ? styles.active : ''}`} href="/user-feed">
-                Feed
+                <i className="fa-solid fa-newspaper" aria-hidden="true"></i>
+                <span>Feed</span>
               </Link>
             </li>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-myreports' ? styles.active : ''}`} href="/user-myreports">
-                My Reports
+                <i className="fa-solid fa-flag" aria-hidden="true"></i>
+                <span>My Reports</span>
               </Link>
             </li>
             <li>
-              <Link href="/user-profile" className={styles.profileLink}>
-                <img
-                  id="profilePic"
-                  src={profilePicUrl}
-                  alt="User Profile"
-                  className={styles.profilePic}
-                  style={{ 
-                    width: '44px', 
-                    height: '44px', 
-                    borderRadius: '8px',
-                    objectFit: 'cover'
-                  }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = defaultProfilePic;
-                  }}
-                />
+              <Link
+                href="/user-profile"
+                className={`${styles.profileLink} ${pathname === '/user-profile' ? styles.activeProfile : ''}`}
+              >
+                <span className={styles.profileAvatar}>
+                  <img
+                    id="profilePic"
+                    src={profilePicUrl}
+                    alt="User profile"
+                    onError={(event) => {
+                      (event.target as HTMLImageElement).src = defaultProfilePic;
+                    }}
+                  />
+                </span>
+                <span className={styles.profileText}>Profile</span>
+                <i className="fa-solid fa-chevron-right" aria-hidden="true"></i>
               </Link>
             </li>
           </ul>
@@ -672,27 +757,10 @@ export default function ProfilePage() {
       </header>
 
       <main className={styles.container}>
-        {/* Tab Navigation */}
-        <div className={styles.tabNav}>
-          <button
-            className={`${styles.tab} ${activeTab === 'profile' ? styles.tabActive : ''}`}
-            onClick={() => setActiveTab('profile')}
-          >
-            👤 Profile
-          </button>
-          <button
-            className={`${styles.tab} ${activeTab === 'reputation' ? styles.tabActive : ''}`}
-            onClick={() => setActiveTab('reputation')}
-          >
-            🏆 Reputation
-          </button>
-        </div>
-
-        {/* Profile Tab */}
-        {activeTab === 'profile' && (
-          <section className={styles.card}>
-            <div className={styles.headerRow}>
-              <div className={styles.avatarWrap} style={{ position: 'relative' }}>
+        <section className={styles.profileHero}>
+          <div className={styles.heroMain}>
+            <div className={styles.heroIdentity}>
+              <div className={styles.avatarWrap} style={{ position: "relative" }}>
                 <Image
                   src={profilePicUrl}
                   alt="avatar"
@@ -701,7 +769,6 @@ export default function ProfilePage() {
                   className={styles.largeAvatar}
                 />
 
-                {/* Kebab menu: trigger + menu */}
                 <div className={styles.avatarMenuWrap} ref={avatarMenuRef}>
                   <button
                     type="button"
@@ -749,313 +816,385 @@ export default function ProfilePage() {
                   type="file"
                   accept="image/*"
                   onChange={handleProfilePictureUpload}
-                  style={{ display: 'none' }}
+                  style={{ display: "none" }}
                 />
               </div>
 
-              <div className={styles.identity}>
-                <h2 className={styles.name}>{profile.fName} {profile.lName}</h2>
-                <p className={styles.email}>{profile.email}</p>
-                
-                {/* Quick reputation tag (text + icon) */}
-                <div style={{ 
-                  display: 'inline-flex', 
-                  alignItems: 'center', 
-                  gap: '6px',
-                  marginTop: '8px',
-                  padding: '0px 2px',
-                  color: getLevelColor(profile.reputation?.level || 'Newcomer'),
-                  fontSize: '13px',
-                  fontWeight: '600'
-                }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                    {getLevelIcon(profile.reputation?.level || 'Newcomer')}
+              <div className={styles.heroDetails}>
+                <h1 className={styles.heroName}>
+                  {profile.fName} {profile.lName}
+                </h1>
+                <p className={styles.heroEmail}>{profile.email}</p>
+
+                <div className={styles.heroMetaRow}>
+                  <span className={styles.levelPill} style={{ color: levelColor }}>
+                    <span aria-hidden="true">{getLevelIcon(levelLabel)}</span>
+                    <span>{levelLabel}</span>
+                    <span>•</span>
+                    <span>{profile.reputation?.points || 0} pts</span>
                   </span>
-                  <span>{profile.reputation?.level || 'Newcomer'}</span>
-                  <span>•</span>
-                  <span>{profile.reputation?.points || 0} pts</span>
+                  <span className={styles.heroBadgeCount}>
+                    🏅 {badgesCount} {badgesCount === 1 ? "badge" : "badges"}
+                  </span>
+                </div>
+
+                <div className={styles.heroMetaRow}>
+                  <div className={styles.metaItem}>
+                    <i className="fa-solid fa-location-dot" aria-hidden="true"></i>
+                    <span>{locationText}</span>
+                  </div>
+                  <div
+                    className={`${styles.metaItem} ${
+                      profile.contactVerified ? styles.metaItemSuccess : styles.metaItemPending
+                    }`}
+                  >
+                    <i className="fa-solid fa-phone" aria-hidden="true"></i>
+                    <div className={styles.metaItemText}>
+                      <span className={styles.metaPrimary}>{contactSummary}</span>
+                      <span className={styles.metaSecondary}>{contactStatusText}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div className={styles.headerActions}>
-                {!isEditing && (
-                  <button
-                    type="button"
-                    onClick={() => setIsEditing(true)}
-                    className={`btn btnSecondary ${styles.primary}`}
-                  >
-                    Edit
-                  </button>
-                )}
-                {isEditing && (
+            <div className={styles.heroActions}>
+              {isEditing ? (
+                <>
                   <button
                     type="button"
                     onClick={handleSave}
-                    className={`btn btnPrimary ${styles.primaryDark}`}
+                    className={`${styles.heroButton} ${styles.primaryButton}`}
                   >
-                    Save
+                    Save changes
                   </button>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    className={`${styles.heroButton} ${styles.outlineButton}`}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className={`${styles.heroButton} ${styles.primaryButton}`}
+                >
+                  Edit profile
+                </button>
+              )}
             </div>
+          </div>
 
-            <div className={styles.grid}>
-              <div className={styles.field}>
-                <label className={styles.label}>First name</label>
-                <input
-                  name="fName"
-                  type="text"
-                  value={profile.fName}
-                  disabled={!isEditing}
-                  onChange={handleChange}
-                  className={styles.input}
-                />
+          <div className={styles.heroStats}>
+            {heroStats.map(({ label, value, icon }) => (
+              <div key={label} className={styles.heroStatCard}>
+                <span className={styles.heroStatIcon} aria-hidden="true">
+                  {icon}
+                </span>
+                <div className={styles.heroStatMeta}>
+                  <span className={styles.heroStatValue}>{value}</span>
+                  <span className={styles.heroStatLabel}>{label}</span>
+                </div>
               </div>
+            ))}
+          </div>
+        </section>
 
-              <div className={styles.field}>
-                <label className={styles.label}>Last name</label>
-                <input
-                  name="lName"
-                  type="text"
-                  value={profile.lName}
-                  disabled={!isEditing}
-                  onChange={handleChange}
-                  className={styles.input}
-                />
-              </div>
+        <section className={styles.contentSection}>
+          <div className={styles.tabNav}>
+            <button
+              className={`${styles.tab} ${activeTab === "profile" ? styles.tabActive : ""}`}
+              onClick={() => setActiveTab("profile")}
+            >
+              👤 Profile
+            </button>
+            <button
+              className={`${styles.tab} ${activeTab === "reputation" ? styles.tabActive : ""}`}
+              onClick={() => setActiveTab("reputation")}
+            >
+              🏆 Reputation
+            </button>
+          </div>
 
-              <div className={styles.fieldFull}>
-                <label className={styles.label}>Email</label>
-                <input
-                  name="email"
-                  type="email"
-                  value={profile.email}
-                  disabled={!isEditing}
-                  onChange={handleChange}
-                  className={styles.input}
-                />
-              </div>
+          {activeTab === "profile" && (
+            <section className={styles.card}>
+              <header className={styles.sectionHeader}>
+                <div className={styles.sectionHeaderText}>
+                  <h2 className={styles.cardTitle}>Account details</h2>
+                  <p className={styles.cardSubtitle}>
+                    Keep your information accurate so responders can reach you quickly.
+                  </p>
+                </div>
+                {isEditing && <span className={styles.editingBadge}>Editing</span>}
+              </header>
 
-              <div className={styles.field}>
-                <label className={styles.label}>Barangay</label>
-                <input
-                  name="barangay"
-                  type="text"
-                  value={profile.barangay || ""}
-                  disabled={!isEditing}
-                  onChange={handleChange}
-                  className={styles.input}
-                />
-              </div>
-
-              <div className={styles.field}>
-                <label className={styles.label}>Municipality</label>
-                <input
-                  name="municipality"
-                  type="text"
-                  value={profile.municipality || ""}
-                  disabled={!isEditing}
-                  onChange={handleChange}
-                  className={styles.input}
-                />
-              </div>
-
-              <div className={styles.fieldFull}>
-                <label className={styles.label}>Contact Number</label>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <div className={styles.grid}>
+                <div className={styles.field}>
+                  <label className={styles.label}>First name</label>
                   <input
-                    name="contact"
-                    type="tel"
-                    value={profile.contact || ""}
+                    name="fName"
+                    type="text"
+                    value={profile.fName}
                     disabled={!isEditing}
                     onChange={handleChange}
                     className={styles.input}
-                    placeholder="+639XXXXXXXXX or 09XXXXXXXXX"
-                    style={{ flex: 1 }}
                   />
-                  {profile.contactVerified ? (
-                    <span style={{ color: "#22c55e", fontSize: "14px", fontWeight: 600, whiteSpace: "nowrap", display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <i className="fa-solid fa-circle-check" aria-hidden="true"></i> Verified
-                    </span>
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label}>Last name</label>
+                  <input
+                    name="lName"
+                    type="text"
+                    value={profile.lName}
+                    disabled={!isEditing}
+                    onChange={handleChange}
+                    className={styles.input}
+                  />
+                </div>
+
+                <div className={styles.fieldFull}>
+                  <label className={styles.label}>Email</label>
+                  <input
+                    name="email"
+                    type="email"
+                    value={profile.email}
+                    disabled={!isEditing}
+                    onChange={handleChange}
+                    className={styles.input}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label}>Barangay</label>
+                  <input
+                    name="barangay"
+                    type="text"
+                    value={profile.barangay || ""}
+                    disabled={!isEditing}
+                    onChange={handleChange}
+                    className={styles.input}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label}>Municipality</label>
+                  <input
+                    name="municipality"
+                    type="text"
+                    value={profile.municipality || ""}
+                    disabled={!isEditing}
+                    onChange={handleChange}
+                    className={styles.input}
+                  />
+                </div>
+
+                <div className={styles.fieldFull}>
+                  <label className={styles.label}>Contact number</label>
+                  <div className={styles.contactRow}>
+                    <input
+                      name="contact"
+                      type="tel"
+                      value={profile.contact || ""}
+                      disabled={!isEditing}
+                      onChange={handleChange}
+                      className={`${styles.input} ${styles.flexInput}`}
+                      placeholder="+639XXXXXXXXX or 09XXXXXXXXX"
+                    />
+                    {profile.contactVerified ? (
+                      <span className={styles.verifiedBadge}>
+                        <i className="fa-solid fa-circle-check" aria-hidden="true"></i>
+                        Verified
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleRequestSmsOtp}
+                        disabled={sendingOtp || !profile.contact}
+                        className={styles.verifyBtn}
+                      >
+                        {sendingOtp ? "Sending..." : "Verify"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className={styles.actionsRow}>
+                <button
+                  type="button"
+                  onClick={() => setShowChangePassModal(true)}
+                  className={styles.secondaryAction}
+                >
+                  <i className="fa-solid fa-unlock-keyhole" aria-hidden="true"></i>
+                  Change Password
+                </button>
+
+                <div className={styles.rightActions}>
+                  <button
+                    type="button"
+                    onClick={() => setShowLogoutModal(true)}
+                    className={styles.logoutButton}
+                  >
+                    <i className="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+                    Log Out
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "reputation" && (
+            <section className={`${styles.card} ${styles.reputationCard}`}>
+              <header className={styles.sectionHeader}>
+                <div className={styles.sectionHeaderText}>
+                  <h2 className={styles.cardTitle}>Reputation & achievements</h2>
+                  <p className={styles.cardSubtitle}>
+                    Celebrate the impact you have made with FixIt PH.
+                  </p>
+                </div>
+              </header>
+
+              <div className={styles.reputationHeader}>
+                <div className={styles.levelCard}>
+                  <div className={styles.levelIcon}>{getLevelIcon(levelLabel)}</div>
+                  <div>
+                    <h3 className={styles.levelTitle}>{levelLabel}</h3>
+                    <p className={styles.levelSubtitle}>
+                      {profile.reputation?.points || 0} Reputation Points
+                    </p>
+                  </div>
+                </div>
+
+                {getNextLevelPoints() && (
+                  <div className={styles.progressSection}>
+                    <div className={styles.progressHeader}>
+                      <span className={styles.progressLabel}>Progress to next level</span>
+                      <span className={styles.progressValue}>
+                        {profile.reputation?.points || 0} / {getNextLevelPoints()}
+                      </span>
+                    </div>
+                    <div className={styles.progressBar}>
+                      <div
+                        className={styles.progressFill}
+                        style={{
+                          width: `${getProgressToNextLevel()}%`,
+                          backgroundColor: levelColor,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.statsGrid}>
+                <div className={styles.statCard}>
+                  <div className={styles.statIcon}>📊</div>
+                  <div className={styles.statValue}>{profile.reputation?.totalReports || 0}</div>
+                  <div className={styles.statLabel}>Total Reports</div>
+                </div>
+
+                <div className={styles.statCard}>
+                  <div className={styles.statIcon}>✅</div>
+                  <div className={styles.statValue}>{profile.reputation?.verifiedReports || 0}</div>
+                  <div className={styles.statLabel}>Verified Reports</div>
+                </div>
+
+                <div className={styles.statCard}>
+                  <div className={styles.statIcon}>🔧</div>
+                  <div className={styles.statValue}>{profile.reputation?.resolvedReports || 0}</div>
+                  <div className={styles.statLabel}>Resolved Reports</div>
+                </div>
+
+                <div className={styles.statCard}>
+                  <div className={styles.statIcon}>💡</div>
+                  <div className={styles.statValue}>{profile.reputation?.helpfulVotes || 0}</div>
+                  <div className={styles.statLabel}>Helpful Votes</div>
+                </div>
+              </div>
+
+              <div className={styles.badgesSection}>
+                <h3 className={styles.sectionHeading}>🏅 Achievements</h3>
+                <div className={styles.badgeGrid}>
+                  {profile?.reputation?.badges && profile.reputation.badges.length > 0 ? (
+                    profile.reputation.badges
+                      .sort((a, b) => new Date(b.earnedAt).getTime() - new Date(a.earnedAt).getTime())
+                      .map((badge, index) => {
+                        const fallbackConfig = badgeConfig[badge.name] || {
+                          icon: '🏅',
+                          color: '#94a3b8',
+                          description: badge.name,
+                          requirement: 'Unknown',
+                        };
+
+                        return (
+                          <div
+                            key={badge._id || index}
+                            className={styles.badgeItem}
+                            style={{
+                              backgroundColor: `${fallbackConfig.color}15`,
+                              borderLeft: `4px solid ${fallbackConfig.color}`,
+                            }}
+                            onClick={() => handleBadgeClick(badge)}
+                            title="Click to view details"
+                          >
+                            <span className={styles.badgeIcon}>{badge.icon || fallbackConfig.icon}</span>
+                            <div className={styles.badgeInfo}>
+                              <span className={styles.badgeName}>{badge.name}</span>
+                              <span className={styles.badgeDate}>
+                                {new Date(badge.earnedAt).toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
                   ) : (
-                    <button
-                      type="button"
-                      onClick={handleRequestSmsOtp}
-                      disabled={sendingOtp || !profile.contact}
-                      className={styles.verifyBtn}
-                    >
-                      {sendingOtp ? "Sending..." : "Verify"}
-                    </button>
+                    <p className={styles.noBadges}>
+                      No achievements yet. Start reporting to earn badges!
+                    </p>
                   )}
                 </div>
               </div>
-      </div>
-            <div className={styles.actionsRow}>
-              <button
-                type="button"
-                onClick={() => setShowChangePassModal(true)}
-                className={`btn btnSecondary ${styles.linkButton}`}
-              >
-                Change Password
-              </button>
 
-              <div className={styles.rightActions}>
-                <button
-                  type="button"
-                  onClick={() => setShowLogoutModal(true)}
-                  className={`btn btnDestructive ${styles.danger}`}
-                >
-                  Log Out
-                </button>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Reputation Tab */}
-        {activeTab === 'reputation' && (
-          <section className={styles.card}>
-            <div className={styles.reputationHeader}>
-                <div className={styles.levelCard}>
-                <div className={styles.levelIcon}>
-                  {getLevelIcon(profile.reputation?.level || 'Newcomer')}
-                </div>
-                <div>
-                  <h3 className={styles.levelTitle}>{profile.reputation?.level || 'Newcomer'}</h3>
-                  <p className={styles.levelSubtitle}>{profile.reputation?.points || 0} Reputation Points</p>
-                </div>
-              </div>
-
-              {/* Progress to next level */}
-              {getNextLevelPoints() && (
-                <div className={styles.progressSection}>
-                  <div className={styles.progressHeader}>
-                    <span className={styles.progressLabel}>Progress to next level</span>
-                    <span className={styles.progressValue}>
-                      {profile.reputation?.points || 0} / {getNextLevelPoints()}
-                    </span>
+              <div className={styles.earnPointsSection}>
+                <h3 className={styles.sectionHeading}>💎 How to Earn Points</h3>
+                <div className={styles.earnList}>
+                  <div className={styles.earnItem}>
+                    <span className={styles.earnPoints}>+10</span>
+                    <span className={styles.earnDesc}>Create a report</span>
                   </div>
-                  <div className={styles.progressBar}>
-                    <div 
-                      className={styles.progressFill} 
-                      style={{ 
-                        width: `${getProgressToNextLevel()}%`,
-                        backgroundColor: getLevelColor(profile.reputation?.level || 'Newcomer')
-                      }}
-                    />
+                  <div className={styles.earnItem}>
+                    <span className={styles.earnPoints}>+20</span>
+                    <span className={styles.earnDesc}>First report bonus</span>
+                  </div>
+                  <div className={styles.earnItem}>
+                    <span className={styles.earnPoints}>+50</span>
+                    <span className={styles.earnDesc}>Report gets verified</span>
+                  </div>
+                  <div className={styles.earnItem}>
+                    <span className={styles.earnPoints}>+100</span>
+                    <span className={styles.earnDesc}>Report gets resolved</span>
+                  </div>
+                  <div className={styles.earnItem}>
+                    <span className={styles.earnPoints}>+150</span>
+                    <span className={styles.earnDesc}>Urgent report resolved</span>
+                  </div>
+                  <div className={styles.earnItem}>
+                    <span className={styles.earnPoints}>+5</span>
+                    <span className={styles.earnDesc}>Receive helpful vote</span>
                   </div>
                 </div>
-              )}
-            </div>
-
-            {/* Stats Grid */}
-            <div className={styles.statsGrid}>
-              <div className={styles.statCard}>
-                <div className={styles.statIcon}>📊</div>
-                <div className={styles.statValue}>{profile.reputation?.totalReports || 0}</div>
-                <div className={styles.statLabel}>Total Reports</div>
               </div>
-
-              <div className={styles.statCard}>
-                <div className={styles.statIcon}>✅</div>
-                <div className={styles.statValue}>{profile.reputation?.verifiedReports || 0}</div>
-                <div className={styles.statLabel}>Verified Reports</div>
-              </div>
-
-              <div className={styles.statCard}>
-                <div className={styles.statIcon}>🔧</div>
-                <div className={styles.statValue}>{profile.reputation?.resolvedReports || 0}</div>
-                <div className={styles.statLabel}>Resolved Reports</div>
-              </div>
-
-              <div className={styles.statCard}>
-                <div className={styles.statIcon}>💡</div>
-                <div className={styles.statValue}>{profile.reputation?.helpfulVotes || 0}</div>
-                <div className={styles.statLabel}>Helpful Votes</div>
-              </div>
-            </div>
-
-            {/* Badges Section */}
-            <div className={styles.badgesSection}>
-              <h3 className={styles.sectionTitle}>🏅 Achievements</h3>
-              <div className={styles.badgeGrid}>
-                {profile?.reputation?.badges && profile.reputation.badges.length > 0 ? (
-                  profile.reputation.badges
-                    .sort((a, b) => new Date(b.earnedAt).getTime() - new Date(a.earnedAt).getTime())
-                    .map((badge, index) => {
-                      const fallbackConfig = badgeConfig[badge.name] || { 
-                        icon: '🏅', 
-                        color: '#94a3b8', 
-                        description: badge.name,
-                        requirement: 'Unknown'
-                      };
-
-                      return (
-                        <div 
-                          key={badge._id || index} 
-                          className={styles.badgeItem}
-                          style={{ 
-                            backgroundColor: `${fallbackConfig.color}15`,
-                            borderLeft: `4px solid ${fallbackConfig.color}`,
-                            cursor: 'pointer' // ✅ Show it's clickable
-                          }}
-                          onClick={() => handleBadgeClick(badge)} // ✅ Add click handler
-                          title="Click to view details"
-                        >
-                          <span className={styles.badgeIcon}>{badge.icon || fallbackConfig.icon}</span>
-                          <div className={styles.badgeInfo}>
-                            <span className={styles.badgeName}>{badge.name}</span>
-                            <span className={styles.badgeDate}>
-                              {new Date(badge.earnedAt).toLocaleDateString('en-US', { 
-                                month: 'short', 
-                                day: 'numeric', 
-                                year: 'numeric' 
-                              })}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })
-                ) : (
-                  <p className={styles.noBadges}>
-                    No achievements yet. Start reporting to earn badges!
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* How to Earn Points */}
-            <div className={styles.earnPointsSection}>
-              <h3 className={styles.sectionTitle}>💎 How to Earn Points</h3>
-              <div className={styles.earnList}>
-                <div className={styles.earnItem}>
-                  <span className={styles.earnPoints}>+10</span>
-                  <span className={styles.earnDesc}>Create a report</span>
-                </div>
-                <div className={styles.earnItem}>
-                  <span className={styles.earnPoints}>+20</span>
-                  <span className={styles.earnDesc}>First report bonus</span>
-                </div>
-                <div className={styles.earnItem}>
-                  <span className={styles.earnPoints}>+50</span>
-                  <span className={styles.earnDesc}>Report gets verified</span>
-                </div>
-                <div className={styles.earnItem}>
-                  <span className={styles.earnPoints}>+100</span>
-                  <span className={styles.earnDesc}>Report gets resolved</span>
-                </div>
-                <div className={styles.earnItem}>
-                  <span className={styles.earnPoints}>+150</span>
-                  <span className={styles.earnDesc}>Urgent report resolved</span>
-                </div>
-                <div className={styles.earnItem}>
-                  <span className={styles.earnPoints}>+5</span>
-                  <span className={styles.earnDesc}>Receive helpful vote</span>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
+            </section>
+          )}
+        </section>
       </main>
 
       {/* LOGOUT CONFIRMATION MODAL */}

@@ -1,13 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import Head from "next/head";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import styles from "./AdminMap.module.css";
-import Image from "next/image";
-import AdminNavbar from "@/components/AdminNavbar";
 import { useRouter } from "next/navigation";
+import AdminNavbar from "@/components/AdminNavbar";
+import styles from "./AdminMap.module.css";
 
 interface Report {
   id: string | number;
@@ -33,6 +31,38 @@ type StatusFilter = "Reported" | "Processing" | "Resolved" | "All";
 const isAwaitingApproval = (status?: string) =>
   typeof status === "string" && status.toLowerCase().includes("awaiting");
 
+const normalizeStatus = (status?: string): Report["status"] => {
+  if (!status) return "Reported";
+  const lower = status.toLowerCase();
+  if (lower.includes("resolve")) return "Resolved";
+  if (lower.includes("progress") || lower.includes("process")) return "Processing";
+  if (lower.includes("pending") || lower.includes("report")) return "Reported";
+  return (status.charAt(0).toUpperCase() + status.slice(1)) as Report["status"];
+};
+
+const transformReport = (raw: any, forcedStatus?: Report["status"]): Report => ({
+  id: raw?._id ?? raw?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  title: raw?.title ?? raw?.subject ?? "No title",
+  status: forcedStatus ?? normalizeStatus(raw?.status),
+  location: raw?.location ?? raw?.address ?? "",
+  latitude: raw?.latitude ?? raw?.lat ?? "",
+  longitude: raw?.longitude ?? raw?.lng ?? "",
+  user: raw?.user ?? raw?.reporter ?? undefined,
+  images: Array.isArray(raw?.images) ? raw.images : undefined,
+  image: typeof raw?.image === "string" ? raw.image : undefined,
+});
+
+const extractArray = (payload: unknown): any[] => {
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === "object") {
+    const maybeData = (payload as Record<string, unknown>).data;
+    const maybeReports = (payload as Record<string, unknown>).reports;
+    if (Array.isArray(maybeData)) return maybeData;
+    if (Array.isArray(maybeReports)) return maybeReports;
+  }
+  return [];
+};
+
 export default function AdminMapPage() {
   const router = useRouter();
   const [reports, setReports] = useState<Report[]>([]);
@@ -44,7 +74,6 @@ export default function AdminMapPage() {
   });
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState<StatusFilter>("All");
-  
   const mapRef = useRef<L.Map | null>(null);
   const defaultProfilePic = "https://cdn-icons-png.flaticon.com/512/149/149071.png";
 
@@ -76,75 +105,63 @@ export default function AdminMapPage() {
   }, [router]);
 
   useEffect(() => {
+    document.title = "FixIt PH - Admin Map";
+  }, []);
+
+  useEffect(() => {
     const fetchReports = async () => {
       setLoading(true);
+      const baseUrl = process.env.NEXT_PUBLIC_API_URL;
+
+      if (!baseUrl) {
+        console.error("NEXT_PUBLIC_API_URL is not defined.");
+        setReports([]);
+        setResolvedReports([]);
+        setStats({ reported: 0, processing: 0, resolved: 0 });
+        setLoading(false);
+        return;
+      }
+
       try {
         const [resAll, resResolved] = await Promise.allSettled([
-          fetch(`${process.env.NEXT_PUBLIC_API_URL}/reports`),
-          fetch(`${process.env.NEXT_PUBLIC_API_URL}/reports/resolvedReports`),
+          fetch(`${baseUrl}/reports`),
+          fetch(`${baseUrl}/reports/resolvedReports`),
         ]);
 
-        if (resAll.status !== "fulfilled" || !resAll.value.ok) {
-          throw new Error("Failed to fetch reports from API");
+        let allReports: Report[] = [];
+        if (resAll.status === "fulfilled" && resAll.value.ok) {
+          try {
+            const payload = await resAll.value.json();
+            const array = extractArray(payload);
+            allReports = array.map((item) => transformReport(item));
+          } catch (error) {
+            console.error("Error parsing reports payload:", error);
+          }
         }
 
-        const data: any[] = await resAll.value.json();
+        setReports(allReports);
 
-        const normalizeStatus = (s?: string) => {
-          if (!s) return "Reported";
-          const lower = s.toLowerCase();
-          if (lower === "pending" || lower === "reported") return "Reported";
-          if (lower === "in-progress" || lower === "processing") return "Processing";
-          if (lower === "resolved") return "Resolved";
-          return lower.charAt(0).toUpperCase() + lower.slice(1);
-        };
-
-        const transformed: Report[] = data.map((r) => ({
-          id: r._id || r.id,
-          title: r.title || r.subject || "No title",
-          status: normalizeStatus((r as any).status) as Report["status"],
-          location: r.location || r.address || "",
-          latitude: r.latitude ?? r.lat ?? "",
-          longitude: r.longitude ?? r.lng ?? "",
-          user: r.user || r.reporter || undefined,
-          images: Array.isArray(r.images) ? r.images : undefined,
-          image: typeof r.image === "string" ? r.image : undefined,
-        }));
-
-        setReports(transformed);
-
-        let resolvedCount = 0;
+        let resolvedCollection: Report[] = [];
         if (resResolved.status === "fulfilled" && resResolved.value.ok) {
           try {
-            const resolvedData = await resResolved.value.json();
-            const resolvedTransformed: Report[] = Array.isArray(resolvedData)
-              ? resolvedData.map((r: any) => ({
-                  id: r._id || r.id,
-                  title: r.title || r.subject || "No title",
-                  status: "Resolved",
-                  location: r.location || r.address || "",
-                  latitude: r.latitude ?? r.lat ?? "",
-                  longitude: r.longitude ?? r.lng ?? "",
-                  user: r.user || r.reporter || undefined,
-                  images: Array.isArray(r.images) ? r.images : undefined,
-                  image: typeof r.image === "string" ? r.image : undefined,
-                }))
-              : [];
-            setResolvedReports(resolvedTransformed);
-            resolvedCount = resolvedTransformed.length;
-          } catch {
-            setResolvedReports([]);
-            resolvedCount = transformed.filter((r) => r.status === "Resolved").length;
+            const payload = await resResolved.value.json();
+            const array = extractArray(payload);
+            resolvedCollection = array.map((item) => transformReport(item, "Resolved"));
+          } catch (error) {
+            console.error("Error parsing resolved reports payload:", error);
           }
-        } else {
-          setResolvedReports([]);
-          resolvedCount = transformed.filter((r) => r.status === "Resolved").length;
         }
 
+        if (!resolvedCollection.length) {
+          resolvedCollection = allReports.filter((report) => report.status === "Resolved");
+        }
+
+        setResolvedReports(resolvedCollection);
+
         setStats({
-          reported: transformed.filter((r) => r.status === "Reported").length,
-          processing: transformed.filter((r) => r.status === "Processing").length,
-          resolved: resolvedCount,
+          reported: allReports.filter((report) => report.status === "Reported").length,
+          processing: allReports.filter((report) => report.status === "Processing").length,
+          resolved: resolvedCollection.length,
         });
       } catch (error) {
         console.error("Error fetching reports:", error);
@@ -152,6 +169,7 @@ export default function AdminMapPage() {
         setLoading(false);
       }
     };
+
     fetchReports();
   }, []);
 
@@ -226,26 +244,13 @@ export default function AdminMapPage() {
   };
 
   return (
-    <>
-      <Head>
-        <title>FixIt PH - Admin Map</title>
-        <link
-          href="https://fonts.googleapis.com/css?family=Inter"
-          rel="stylesheet"
-        />
-        <script
-          src="https://kit.fontawesome.com/830b39c5c0.js"
-          crossOrigin="anonymous"
-          defer
-        ></script>
-      </Head>
+    <div className={styles.adminMapRoot}>
+      <AdminNavbar active="map" />
 
-      <div className={styles.adminReportsRoot}>
-        <AdminNavbar active="map" />
-
-        <main className={styles.reportsPage}>
+      <main className={styles.adminMapMain}>
+        <div className={styles.reportsPage}>
           <div className={styles.mainContainer}>
-            <div className={styles.contentCard}>
+            <section className={styles.contentCard}>
               <div className={styles.statsAndMap}>
                 <div
                   className={`${styles.reportsStats} ${styles.floatingStats}`}
@@ -253,27 +258,24 @@ export default function AdminMapPage() {
                   aria-label="Reports stats"
                 >
                   <div
-                    className={`${styles.statCard} ${filterStatus === "Reported" ? styles.activeCard : ""}`}
+                    className={`${styles.statCard} ${styles.statCardReported} ${filterStatus === "Reported" ? styles.activeCard : ""}`}
                     onClick={() => handleFilterClick("Reported")}
-                    style={{ background: "#ef4444", color: "#fff" }}
                   >
                     <h3>Reported</h3>
                     <h1>{loading ? "..." : stats.reported}</h1>
                   </div>
 
                   <div
-                    className={`${styles.statCard} ${filterStatus === "Processing" ? styles.activeCard : ""}`}
+                    className={`${styles.statCard} ${styles.statCardProcessing} ${filterStatus === "Processing" ? styles.activeCard : ""}`}
                     onClick={() => handleFilterClick("Processing")}
-                    style={{ background: "#f59e0b", color: "#fff" }}
                   >
                     <h3>Processing</h3>
                     <h1>{loading ? "..." : stats.processing}</h1>
                   </div>
 
                   <div
-                    className={`${styles.statCard} ${filterStatus === "Resolved" ? styles.activeCard : ""}`}
+                    className={`${styles.statCard} ${styles.statCardResolved} ${filterStatus === "Resolved" ? styles.activeCard : ""}`}
                     onClick={() => handleFilterClick("Resolved")}
-                    style={{ background: "#10b981", color: "#fff" }}
                   >
                     <h3>Resolved</h3>
                     <h1>{loading ? "..." : stats.resolved}</h1>
@@ -282,10 +284,10 @@ export default function AdminMapPage() {
 
                 <div id="map" className={`${styles.map} ${styles.mapFull}`} />
               </div>
-            </div>
+            </section>
           </div>
-        </main>
-      </div>
-    </>
+        </div>
+      </main>
+    </div>
   );
 }

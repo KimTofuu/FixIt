@@ -1,8 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Poppins:wght@400;600;700&display=swap');
-
-
 .adminFlagRoot,
 .adminRoot {
+  --admin-sidebar-width: clamp(11.5rem, 12vw, 13.5rem);
   --ar-bg: #f6f8fb;
   --ar-surface: #ffffff;
   --ar-muted: #6b7280;
@@ -108,9 +106,16 @@
 .mainContainer {
   width: 100%;
   max-width: 1200px;
-  margin-left: 11rem;
+  margin-left: var(--admin-sidebar-width);
   margin-top: 2rem;
   margin-bottom: -2rem;
+}
+
+@media (max-width: 1023px) {
+  .mainContainer {
+    margin-left: 0;
+    padding-top: clamp(1.2rem, 3vw, 1.8rem);
+  }
 }
 
 /* Content card refined */

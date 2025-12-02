@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import Head from "next/head";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -44,6 +45,8 @@ interface Report {
   image?: string;
   latitude?: string | number;
   longitude?: string | number;
+  geoTagged?: boolean;
+  geoTaggedAt?: string;
 }
 
 export default function UserMapPage() {
@@ -51,6 +54,7 @@ export default function UserMapPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -142,8 +146,8 @@ export default function UserMapPage() {
         });
         if (res.ok) {
           const data = await res.json();
-          console.log("✅ User profile loaded:", data);
-          console.log("📸 Profile picture URL:", data.profilePicture?.url);
+          console.log("User profile loaded:", data);
+          console.log("Profile picture URL:", data.profilePicture?.url);
 
           const normalizedProfile: UserProfile = {
             ...data,
@@ -188,7 +192,7 @@ export default function UserMapPage() {
         const res = await fetch(`${API}/reports`);
         if (res.ok) {
           const data = await res.json();
-          console.log("✅ Reports loaded:", data);
+          console.log("Reports loaded:", data);
           // Filter out reports that are awaiting approval so they don't appear in the public map
           const visibleReports = (data || []).filter((r: any) => {
             const status = (r?.status || "").toString();
@@ -206,7 +210,7 @@ export default function UserMapPage() {
   useEffect(() => {
     if (feedMapRef.current) return;
 
-    // ✅ Wait for DOM to be ready
+    // Wait for DOM to be ready
     const mapElement = document.getElementById("map");
     if (!mapElement) {
       console.warn('Map element not found in DOM yet');
@@ -222,9 +226,9 @@ export default function UserMapPage() {
           '&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>',
       }).addTo(feedMap);
 
-      // ✅ Ensure map is ready before continuing
+      // Ensure map is ready before continuing
       feedMap.whenReady(() => {
-        console.log('✅ Feed map is ready');
+        console.log('Feed map is ready');
         setTimeout(() => {
           try { 
             feedMap.invalidateSize(); 
@@ -261,7 +265,7 @@ export default function UserMapPage() {
     const feedMap = feedMapRef.current;
     if (!feedMap) return;
 
-    // ✅ Wait for map to be fully ready
+    // Wait for map to be fully ready
     if (!feedMap.getContainer()) {
       console.warn('Map container not ready yet');
       return;
@@ -282,7 +286,7 @@ export default function UserMapPage() {
           const lat = parseFloat(String(r.latitude));
           const lng = parseFloat(String(r.longitude));
           
-          // ✅ Validate coordinates
+          // Validate coordinates before rendering
           if (isNaN(lat) || isNaN(lng)) {
             console.warn(`Invalid coordinates for report ${r._id}:`, { lat, lng });
             return;
@@ -309,19 +313,25 @@ export default function UserMapPage() {
           const userName = r.user ? `${r.user.fName} ${r.user.lName}` : 'Anonymous';
           const userPic = r.user?.profilePicture?.url || defaultProfilePic;
           
-          // ✅ Get all images
+          // Gather all images associated with the report
           const allImages = r.images && r.images.length > 0 ? r.images : r.image ? [r.image] : [];
           const imageCount = allImages.length;
           
+          const mapsLink = r.latitude && r.longitude ? `https://www.google.com/maps?q=${lat},${lng}` : null;
+          const geoBadge = r.geoTagged
+            ? `<span style="display:inline-block;margin-top:6px;padding:4px 8px;font-size:11px;border-radius:6px;background:#3b82f6;color:#fff;"><i class='fa-solid fa-location-dot' style='margin-right:4px;'></i>Geo-tagged</span>`
+            : '';
           m.bindPopup(`
-            <div style="text-align: center; min-width: 200px;">
+            <div style="text-align: center; min-width: 220px;">
               <img src="${userPic}" alt="${userName}" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover; margin-bottom: 8px;" />
               <br>
               <b>${r.title}</b><br>
               <b>Reported by:</b> ${userName}<br>
               <b>Status:</b> ${r.status}<br>
               <b>Location:</b> ${r.location}<br>
-              ${imageCount > 0 ? `<b>Images:</b> ${imageCount}` : ''}
+              ${mapsLink ? `<a href="${mapsLink}" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;font-size:12px;color:#2563eb;text-decoration:underline;">Open in Maps</a>` : ''}
+              ${geoBadge}
+              ${imageCount > 0 ? `<div style="margin-top:6px;font-size:12px;"><b>Images:</b> ${imageCount}</div>` : ''}
               ${occurrence > 0 ? '<div style="margin-top:8px; font-size:12px; color:#64748b;">Pin offset from exact location to show overlapping reports.</div>' : ''}
             </div>
           `);
@@ -335,7 +345,7 @@ export default function UserMapPage() {
   useEffect(() => {
     if (!modalOpen || modalMapRef.current) return;
 
-    // ✅ Wait for modal map element
+    // Wait for modal map element
     const modalMapElement = document.getElementById("modal-map");
     if (!modalMapElement) {
       console.warn('Modal map element not found yet');
@@ -378,9 +388,9 @@ export default function UserMapPage() {
         }));
       });
 
-      // ✅ Wait for modal map to be ready
+      // Wait for modal map to be ready
       modalMap.whenReady(() => {
-        console.log('✅ Modal map is ready');
+        console.log('Modal map is ready');
         setTimeout(() => {
           try {
             modalMap.invalidateSize();
@@ -483,32 +493,54 @@ export default function UserMapPage() {
     });
   };
 
-  const handleReportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateReportForm = () => {
     if (!reportForm.category) {
       toast.error("Please select a category.");
-      return;
-    }
-    
-    if (reportForm.images.length === 0) {
-      toast.error("Please upload at least one image.");
-      return;
+      return false;
     }
 
+    if (reportForm.images.length === 0) {
+      toast.error("Please upload at least one image.");
+      return false;
+    }
+
+    if (!reportForm.title.trim()) {
+      toast.error("Give your report a clear title.");
+      return false;
+    }
+
+    if (!reportForm.address.trim()) {
+      toast.error("Please provide the location of the issue.");
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleReportSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isSubmitting) return;
+    if (!validateReportForm()) return;
+    setConfirmSubmitOpen(true);
+  };
+
+  const submitReport = async () => {
+    if (isSubmitting) return;
+
+    setConfirmSubmitOpen(false);
     setIsSubmitting(true);
 
     try {
       const formData = new FormData();
-      formData.append("title", reportForm.title);
+      formData.append("title", reportForm.title.trim());
       formData.append("description", reportForm.description);
       formData.append("category", reportForm.category);
       formData.append("isUrgent", String(reportForm.isUrgent));
-      
-      // ✅ Append multiple images
+
       reportForm.images.forEach((image) => {
         formData.append("images", image);
       });
-      
+
       formData.append("location", reportForm.address);
       formData.append("latitude", reportForm.latitude);
       formData.append("longitude", reportForm.longitude);
@@ -542,18 +574,17 @@ export default function UserMapPage() {
           toast.info("Report submitted and is awaiting approval before appearing in the public feed.");
         }
 
-        // ✅ Reset form including images
         setReportForm({
           title: "",
           description: "",
           category: "",
           isUrgent: false,
-          images: [], // ✅ Reset images array
+          images: [],
           address: "",
           latitude: "",
           longitude: "",
         });
-        setImagePreviews([]); // ✅ Clear previews
+        setImagePreviews([]);
         setPreviewIndex(0);
         setModalOpen(false);
       } else {
@@ -567,6 +598,58 @@ export default function UserMapPage() {
     }
   };
 
+  const handleCancelConfirm = () => {
+    if (isSubmitting) return;
+    setConfirmSubmitOpen(false);
+  };
+
+  // Geolocation: precise user location on demand
+  const [geolocating, setGeolocating] = useState(false);
+  const getCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      toast.error("Geolocation not supported by your browser.");
+      return;
+    }
+    setGeolocating(true);
+    toast.info("Getting your location...");
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      try {
+        const address = await getAddressFromCoords(latitude, longitude);
+        setReportForm(prev => ({
+          ...prev,
+          address: address || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`,
+          latitude: latitude.toFixed(6),
+          longitude: longitude.toFixed(6)
+        }));
+        const addrInput = document.getElementById("address") as HTMLInputElement | null;
+        const latInput = document.getElementById("latitude") as HTMLInputElement | null;
+        const lngInput = document.getElementById("longitude") as HTMLInputElement | null;
+        if (addrInput) addrInput.value = address || `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+        if (latInput) latInput.value = latitude.toFixed(6);
+        if (lngInput) lngInput.value = longitude.toFixed(6);
+        if (modalMapRef.current) {
+          modalMapRef.current.setView([latitude, longitude], 16);
+          if (modalMarkerRef.current) {
+            modalMarkerRef.current.setLatLng([latitude, longitude]);
+          } else {
+            modalMarkerRef.current = L.marker([latitude, longitude], { icon: basePin }).addTo(modalMapRef.current);
+          }
+        }
+        toast.success(`Location detected (±${Math.round(accuracy)}m)`);
+      } catch {
+        toast.error("Failed to reverse geocode location.");
+      } finally {
+        setGeolocating(false);
+      }
+    }, (err) => {
+      setGeolocating(false);
+      if (err.code === err.PERMISSION_DENIED) toast.error("Location permission denied.");
+      else if (err.code === err.TIMEOUT) toast.error("Location request timed out.");
+      else toast.error("Unable to get location.");
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  };
+
   useEffect(() => {
     const tokenFromUrl = searchParams.get('token');
     
@@ -576,7 +659,40 @@ export default function UserMapPage() {
     }
   }, [searchParams]);
 
+  useEffect(() => {
+    if (!modalOpen) {
+      setConfirmSubmitOpen(false);
+    }
+  }, [modalOpen]);
+
   const profilePicUrl = userProfile?.profilePicture?.url || defaultProfilePic;
+  const totalReports = reports.length;
+  const resolvedReports = reports.filter((report) =>
+    (report.status || "").toLowerCase().includes("resolve")
+  ).length;
+  const activeReports = Math.max(totalReports - resolvedReports, 0);
+  const geoTaggedReports = reports.filter((report) => report.geoTagged).length;
+  const urgentReports = reports.filter((report) => report.isUrgent).length;
+  const displayName = (userProfile?.fName || "").split(" ")[0] || "there";
+  const locationLabel = userProfile?.municipality ? ` in ${userProfile.municipality}` : "";
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+
+  const handleTogglePanel = () => {
+    setPanelCollapsed((prev) => !prev);
+  };
+
+  const handleExpandPanel = () => {
+    setPanelCollapsed(false);
+  };
+
+  const handleCollapsedKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!panelCollapsed) return;
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      handleExpandPanel();
+    }
+  };
 
   return (
     <>
@@ -585,6 +701,13 @@ export default function UserMapPage() {
         <link
           href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Poppins:wght@300;400;600;700&display=swap"
           rel="stylesheet"
+        />
+        <link
+          rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+          integrity="sha512-SzlrxWUlpfuzQ+pcUCosxcglQRNAq/DZjVsC0lE40xsADsfeQoEypE+enwcOiGjk/bSuGGKHEyjSoQ1zVisanQ=="
+          crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
         />
         <script
           src="https://kit.fontawesome.com/830b39c5c0.js"
@@ -628,7 +751,7 @@ export default function UserMapPage() {
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label="Toggle menu"
           >
-            ☰
+            <i className="fa-solid fa-bars" aria-hidden="true"></i>
           </button>
 
           <ul
@@ -637,36 +760,39 @@ export default function UserMapPage() {
           >
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-map' ? styles.active : ''}`} href="/user-map">
-                Map
+                <i className="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                <span>Map</span>
               </Link>
             </li>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-feed' ? styles.active : ''}`} href="/user-feed">
-                Feed
+                <i className="fa-solid fa-newspaper" aria-hidden="true"></i>
+                <span>Feed</span>
               </Link>
             </li>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-myreports' ? styles.active : ''}`} href="/user-myreports">
-                My Reports
+                <i className="fa-solid fa-flag" aria-hidden="true"></i>
+                <span>My Reports</span>
               </Link>
             </li>
             <li>
-              <Link href="/user-profile" className={styles.profileLink}>
-                <img
-                  src={profilePicUrl}
-                  alt="User Profile"
-                  className={styles.profilePic}
-                  style={{ 
-                    width: '44px', 
-                    height: '44px', 
-                    borderRadius: '8px',
-                    objectFit: 'cover'
-                  }}
-                  onError={(e) => {
-                    console.error('Failed to load profile picture');
-                    (e.target as HTMLImageElement).src = defaultProfilePic;
-                  }}
-                />
+              <Link
+                href="/user-profile"
+                className={`${styles.profileLink} ${pathname === '/user-profile' ? styles.activeProfile : ''}`}
+              >
+                <span className={styles.profileAvatar}>
+                  <img
+                    src={profilePicUrl}
+                    alt="User profile"
+                    onError={(event) => {
+                      console.error('Failed to load profile picture');
+                      (event.target as HTMLImageElement).src = defaultProfilePic;
+                    }}
+                  />
+                </span>
+                <span className={styles.profileText}>Profile</span>
+                <i className="fa-solid fa-chevron-right" aria-hidden="true"></i>
               </Link>
             </li>
           </ul>
@@ -680,7 +806,7 @@ export default function UserMapPage() {
               onClick={handleDismissProfileBanner}
               aria-label="Dismiss profile reminder"
             >
-              ✕
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <div className={styles.bannerContent}>
               <p className={styles.bannerText}>
@@ -698,15 +824,85 @@ export default function UserMapPage() {
       </header>
 
       <main className={styles.fullMapWrap}>
-        <div id="map" className={styles.fullMap} aria-label="Community map"></div>
+        <div className={`${styles.mapOverlay} ${panelCollapsed ? styles.overlayCollapsed : ""}`}>
+          <section
+            className={`${styles.mapInfoPanel} ${panelCollapsed ? styles.collapsed : ""}`}
+            aria-labelledby="mapPanelTitle"
+            onClick={panelCollapsed ? handleExpandPanel : undefined}
+            onKeyDown={handleCollapsedKeyDown}
+            role={panelCollapsed ? "button" : undefined}
+            tabIndex={panelCollapsed ? 0 : undefined}
+          >
+            {!panelCollapsed && (
+              <button
+                type="button"
+                className={styles.mapPanelToggle}
+                onClick={handleTogglePanel}
+                aria-label="Collapse map overview"
+              >
+                <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+              </button>
+            )}
+            <div className={styles.mapInfoContent}>
+              <div className={styles.mapInfoHeader}>
+                <span className={styles.mapInfoKicker}>Hello, {displayName}</span>
+                {!panelCollapsed && (
+                  <h1 id="mapPanelTitle" className={styles.mapInfoTitle}>
+                    Live community map{locationLabel}
+                  </h1>
+                )}
+                {!panelCollapsed && (
+                  <p className={styles.mapInfoSubtitle}>
+                    Pan across the town to see where issues are emerging and what has already been resolved.
+                  </p>
+                )}
+              </div>
+              <div className={styles.mapActions}>
+                <button
+                  type="button"
+                  className={styles.mapPrimaryAction}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setModalOpen(true);
+                  }}
+                >
+                  <i className="fa-solid fa-circle-plus" aria-hidden="true"></i>
+                  <span>Log a report</span>
+                </button>
+                <Link
+                  className={styles.mapSecondaryAction}
+                  href="/user-feed"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <i className="fa-solid fa-newspaper" aria-hidden="true"></i>
+                  <span>Open the feed</span>
+                </Link>
+              </div>
+            </div>
+            {!panelCollapsed && (
+              <div className={styles.mapStatGrid}>
+                <div className={styles.mapStatCard}>
+                  <span className={styles.mapStatValue}>{activeReports}</span>
+                  <span className={styles.mapStatLabel}>Active reports</span>
+                </div>
+                <div className={styles.mapStatCard}>
+                  <span className={styles.mapStatValue}>{resolvedReports}</span>
+                  <span className={styles.mapStatLabel}>Resolved</span>
+                </div>
+                <div className={styles.mapStatCard}>
+                  <span className={styles.mapStatValue}>{geoTaggedReports}</span>
+                  <span className={styles.mapStatLabel}>Geo-tagged</span>
+                </div>
+                <div className={styles.mapStatCard}>
+                  <span className={styles.mapStatValue}>{urgentReports}</span>
+                  <span className={styles.mapStatLabel}>Flagged urgent</span>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
 
-        <button
-          className={`${styles.reportBtn} btn btnPrimary`}
-          onClick={() => setModalOpen(true)}
-          aria-label="Add report"
-        >
-          Add Report
-        </button>
+        <div id="map" className={styles.fullMap} aria-label="Community map"></div>
       </main>
 
       {modalOpen && (
@@ -717,7 +913,7 @@ export default function UserMapPage() {
               onClick={() => setModalOpen(false)}
               aria-label="Close"
             >
-              &times;
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <h2 className={styles.modalTitle}>Add Report</h2>
 
@@ -779,7 +975,7 @@ export default function UserMapPage() {
                     id="imageUpload"
                     name="images"
                     accept="image/*"
-                    multiple // ✅ Enable multiple file selection
+                    multiple // Enable multiple file selection
                     onChange={handleImageChange}
                   />
                   <div className={`${styles.imagePreviewGrid} ${imagePreviews.length ? styles.hasImages : ""}`}>
@@ -837,7 +1033,7 @@ export default function UserMapPage() {
                           onClick={() => handleRemovePreview(previewIndex)}
                           aria-label="Remove image"
                         >
-                          ✖
+                          <i className="fa-solid fa-xmark" aria-hidden="true"></i>
                         </button>
                       </div>
                     ) : (
@@ -858,18 +1054,48 @@ export default function UserMapPage() {
                 <label className={styles.inputLabel} htmlFor="address">
                   Location
                 </label>
-                <input
-                  className={styles.input}
-                  type="text"
-                  id="address"
-                  name="address"
-                  placeholder="Search or click on map"
-                  value={reportForm.address}
-                  onChange={(e) =>
-                    setReportForm({ ...reportForm, address: e.target.value })
-                  }
-                  required
-                />
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+                  <input
+                    className={styles.input}
+                    type="text"
+                    id="address"
+                    name="address"
+                    placeholder="Search or click on map"
+                    value={reportForm.address}
+                    onChange={(e) =>
+                      setReportForm({ ...reportForm, address: e.target.value })
+                    }
+                    required
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className={`btn btnSecondary ${styles.geolocateBtn}`}
+                    onClick={getCurrentLocation}
+                    disabled={geolocating}
+                    title="Use my current location"
+                    style={{
+                      padding: '8px 16px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      whiteSpace: 'nowrap',
+                      minWidth: 'fit-content'
+                    }}
+                  >
+                    {geolocating ? (
+                      <>
+                        <i className="fa-solid fa-spinner fa-spin"></i>
+                        <span>Locating...</span>
+                      </>
+                    ) : (
+                      <>
+                        <i className="fa-solid fa-location-crosshairs"></i>
+                        <span>Use My Location</span>
+                      </>
+                    )}
+                  </button>
+                </div>
                 <input type="hidden" id="latitude" name="latitude" />
                 <input type="hidden" id="longitude" name="longitude" />
                 <div id="modal-map" className={styles.modalMap}></div>
@@ -898,6 +1124,89 @@ export default function UserMapPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmSubmitOpen && (
+        <div
+          className={`${styles.modal} ${styles.confirmBackdrop}`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirmReportTitle"
+          onClick={handleCancelConfirm}
+        >
+          <div
+            className={styles.modalConfirmCard}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={styles.confirmClose}
+              onClick={handleCancelConfirm}
+              aria-label="Cancel submission"
+            >
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+            <div className={styles.confirmHeader}>
+              <span className={styles.confirmIcon} aria-hidden="true">
+                <i className="fa-solid fa-clipboard-check"></i>
+              </span>
+              <div>
+                <h3 id="confirmReportTitle" className={styles.confirmTitle}>Submit this report?</h3>
+                <p className={styles.confirmSubtitle}>
+                  Double-check the details below. You can always go back to make changes before submitting.
+                </p>
+              </div>
+            </div>
+            <ul className={styles.confirmList}>
+              <li>
+                <span className={styles.confirmLabel}>Title</span>
+                <span className={styles.confirmValue}>{reportForm.title || "Not provided"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Category</span>
+                <span className={styles.confirmValue}>{reportForm.category || "Not selected"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Location</span>
+                <span className={styles.confirmValue}>{reportForm.address || "No location set"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Coordinates</span>
+                <span className={styles.confirmValue}>
+                  {reportForm.latitude && reportForm.longitude
+                    ? `${reportForm.latitude}, ${reportForm.longitude}`
+                    : "No pin placed"}
+                </span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Attachments</span>
+                <span className={styles.confirmValue}>{reportForm.images.length} image{reportForm.images.length === 1 ? "" : "s"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Urgency</span>
+                <span className={styles.confirmValue}>{reportForm.isUrgent ? "Marked urgent" : "Standard priority"}</span>
+              </li>
+            </ul>
+            <div className={styles.confirmActions}>
+              <button
+                type="button"
+                className={styles.confirmSecondary}
+                onClick={handleCancelConfirm}
+                disabled={isSubmitting}
+              >
+                Review details
+              </button>
+              <button
+                type="button"
+                className={styles.confirmPrimary}
+                onClick={submitReport}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Submitting…" : "Submit report"}
+              </button>
+            </div>
           </div>
         </div>
       )}

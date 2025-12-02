@@ -48,6 +48,9 @@ interface FlaggedReport {
 
 export default function AdminFlagPage() {
   const router = useRouter();
+  useEffect(() => {
+    document.title = "FixIt PH - Flagged Reports";
+  }, []);
   const [flaggedReports, setFlaggedReports] = useState<FlaggedReport[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedReport, setSelectedReport] = useState<FlaggedReport | null>(null);
@@ -66,8 +69,8 @@ export default function AdminFlagPage() {
     try {
       const token = localStorage.getItem("token");
       
-      console.log("📡 Fetching from:", `${API}/reports/admin/flagged-reports`);
-      console.log("📡 Using token:", token?.substring(0, 20) + "...");
+      console.log("Fetching flagged reports from:", `${API}/reports/admin/flagged-reports`);
+      console.log("Auth token prefix:", token?.substring(0, 20) + "...");
       
       const res = await fetch(`${API}/reports/admin/flagged-reports`, {
         headers: { 
@@ -76,11 +79,11 @@ export default function AdminFlagPage() {
         },
       });
 
-      console.log("📡 Response status:", res.status);
+      console.log("Flagged reports response status:", res.status);
 
       if (!res.ok) {
         const errorText = await res.text();
-        console.error("❌ Error response:", errorText);
+        console.error("Error response:", errorText);
         
         if (res.status === 401 || res.status === 403) {
           toast.error("Session expired. Please login again.");
@@ -93,10 +96,10 @@ export default function AdminFlagPage() {
       }
 
       const data = await res.json();
-      console.log("✅ Fetched data:", data.length, "reports");
+      console.log("Fetched flagged reports count:", data.length);
       setFlaggedReports(data);
     } catch (error) {
-      console.error("❌ Error fetching flagged reports:", error);
+      console.error("Error fetching flagged reports:", error);
       toast.error("Failed to load flagged reports");
     } finally {
       setIsLoading(false);
@@ -113,7 +116,7 @@ export default function AdminFlagPage() {
     "Other"
   ];
 
-  // ✅ Move all functions and hooks BEFORE any conditional returns
+  // Ensure functions and hooks appear before conditional returns
   const openLightbox = (images: string[], index: number) => {
     setCurrentReportImages(images);
     setCurrentImageIndex(index);
@@ -157,7 +160,7 @@ export default function AdminFlagPage() {
     }
   };
 
-  // ✅ This useEffect must be before any conditional returns
+  // This useEffect must run before any conditional returns
   useEffect(() => {
     if (!lightboxOpen) return;
 
@@ -193,13 +196,13 @@ export default function AdminFlagPage() {
     console.log("Token:", token ? "exists" : "missing");
 
     if (!token) {
-      console.log("❌ No token, redirecting to login");
+      console.log("No token, redirecting to login");
       toast.error("Please login first");
       router.push("/login");
       return;
     }
 
-    console.log("✅ Authentication passed");
+    console.log("Authentication passed");
     void fetchFlaggedReports();
   }, [router, fetchFlaggedReports]);
 
@@ -587,7 +590,7 @@ export default function AdminFlagPage() {
                   </div>
                 </div>
 
-                {/* ✅ Display multiple images in modal */}
+                {/* Display multiple images in modal */}
                 {(() => {
                   const allImages = selectedReport.images && selectedReport.images.length > 0 
                     ? selectedReport.images 
@@ -740,7 +743,7 @@ export default function AdminFlagPage() {
           </div>
         )}
 
-        {/* ✅ Image Lightbox Modal */}
+        {/* Image lightbox modal */}
         {lightboxOpen && (
           <div className={styles.lightboxBackdrop} onClick={closeLightbox}>
             <div className={styles.lightboxContainer} onClick={(e) => e.stopPropagation()}>

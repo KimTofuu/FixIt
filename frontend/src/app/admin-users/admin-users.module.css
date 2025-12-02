@@ -1,6 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Poppins:wght@400;600;700&display=swap');
-
 .adminUsersRoot {
+  --admin-sidebar-width: clamp(11.5rem, 12vw, 13.5rem);
   --bg: #f6f8fb;
   --surface: #ffffff;
   --muted: #6b7280;
@@ -120,7 +119,14 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  margin-left: 12rem;
+  margin-left: var(--admin-sidebar-width);
+}
+
+@media (max-width: 1023px) {
+  .adminUsersMain {
+    margin-left: 0;
+    padding-top: clamp(1.2rem, 3vw, 1.8rem);
+  }
 }
 
 
@@ -142,6 +148,38 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.exportButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 12px 24px;
+  background: linear-gradient(90deg, #2563eb, #06b6d4);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.18);
+}
+
+.exportButton:hover:not(:disabled) {
+  background: linear-gradient(90deg, #1d4ed8, #0891b2);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 38px rgba(37, 99, 235, 0.22);
+}
+
+.exportButton:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.exportButton i {
+  font-size: 1rem;
 }
 .searchWrap {
   position: relative;
@@ -463,39 +501,20 @@
   .searchInput { min-width: 160px; }
   .usersTable { min-width: 700px; }
   .modalCard { width: 90%; }
-  .hamburger { display: flex; }
-  .navListUserSide { display: none; }
-  .navListUserSide.open { display: flex; flex-direction: column}
 }
 
 @media (max-width: 768px) {
-  .hamburger {
-    display: flex;
-  }
-
-  .navListUserSide {
-    position: fixed;
-    top: 64px;
-    right: -100%;
-    width: 250px;
-    height: calc(100vh - 64px);
-    flex-direction: column;
-    background: white;
-    box-shadow: -2px 0 10px rgba(0, 0, 0, 0.1);
-    padding: 24px;
-    gap: 16px;
-    align-items: flex-start;
-    transition: right 0.3s ease;
-  }
-
-  .navListUserSide.open {
-    right: 0;
+  .adminUsersMain {
+    padding-left: clamp(1rem, 4vw, 1.5rem);
+    padding-right: clamp(1rem, 4vw, 1.5rem);
   }
 }
 
 @media (max-width: 480px) {
   .headerRow { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .controls { flex-direction: column; align-items: stretch; width: 100%; }
   .searchInput { min-width: 140px; }
+  .exportButton { width: 100%; justify-content: center; }
   .overview { flex-direction: column; gap: 10px; align-items: stretch; }
   .usersTable { min-width: 560px; font-size: 0.9rem; }
   .modalGrid { grid-template-columns: 1fr; }

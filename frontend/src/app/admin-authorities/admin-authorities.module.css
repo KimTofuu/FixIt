@@ -1,6 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap');
-
 .pageRoot {
+  --admin-sidebar-width: clamp(11.5rem, 12vw, 13.5rem);
   --bg: #f6f8fb;
   --surface: #ffffff;
   --muted: #6b7280;
@@ -13,7 +12,14 @@
   background: var(--bg);
 }
 
-.main { margin-left: 12rem; padding: 28px; }
+.main { margin-left: var(--admin-sidebar-width); padding: 28px; }
+
+@media (max-width: 1023px) {
+  .main {
+    margin-left: 0;
+    padding: clamp(1.5rem, 4vw, 2.25rem);
+  }
+}
 
 .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px 22px 12px 22px; }
 .cardLoader { display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 48px 0; }

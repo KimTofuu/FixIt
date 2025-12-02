@@ -58,6 +58,11 @@ interface Report {
   location: string;
   category: string;
   isUrgent?: boolean;
+  // Geo-tagging fields
+  latitude?: number;
+  longitude?: number;
+  geoTagged?: boolean;
+  geoTaggedAt?: string;
   images?: string[];
   image?: string;
   helpfulVotes?: number;
@@ -89,14 +94,27 @@ interface UserProfile {
 }
 
 const getLevelIcon = (level: string) => {
-  switch (level) {
-    case 'Newcomer': return '🌱';
-    case 'Contributor': return '📝';
-    case 'Trusted': return '⭐';
-    case 'Expert': return '🏆';
-    case 'Guardian': return '👑';
-    default: return '🌱';
+  const normalized = (level || "").toLowerCase();
+  let iconClass = "fa-seedling";
+
+  switch (normalized) {
+    case "contributor":
+      iconClass = "fa-pen-to-square";
+      break;
+    case "trusted":
+      iconClass = "fa-star";
+      break;
+    case "expert":
+      iconClass = "fa-trophy";
+      break;
+    case "guardian":
+      iconClass = "fa-crown";
+      break;
+    default:
+      iconClass = "fa-seedling";
   }
+
+  return <i className={`fa-solid ${iconClass}`} aria-hidden="true"></i>;
 };
 
 const getLevelColor = (level: string) => {
@@ -154,7 +172,7 @@ const handleHelpfulVote = async (
   const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
   
   try {
-    console.log('🗳️ Attempting to vote:', reportId);
+    console.log('Attempting to vote:', reportId);
     
     const res = await fetch(`${API}/reports/${reportId}/vote-helpful`, {
       method: "POST",
@@ -166,10 +184,10 @@ const handleHelpfulVote = async (
 
     const data = await res.json();
     
-    console.log('📥 Vote response:', { status: res.status, data });
+    console.log('Vote response:', { status: res.status, data });
 
     if (res.ok) {
-      toast.success("Voted as helpful! +5 points to report author 🎉");
+      toast.success("Voted as helpful! +5 points to the report author.");
       
       // Update the report in state immediately with string IDs
       setReports((prev) =>
@@ -184,11 +202,11 @@ const handleHelpfulVote = async (
         )
       );
     } else {
-      console.error('❌ Vote failed:', data.message);
+      console.error('Vote failed:', data.message);
       toast.error(data.message || "Failed to vote");
     }
   } catch (error) {
-    console.error("❌ Vote error:", error);
+    console.error("Vote error:", error);
     toast.error("Network error. Please try again.");
   }
 };
@@ -230,7 +248,9 @@ export default function UserFeedPage() {
   const router = useRouter();
   const pathname = usePathname();
   const modalMapRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+  const [showReportConfirm, setShowReportConfirm] = useState(false);
   const [isReportSubmitting, setIsReportSubmitting] = useState(false);
   const [modalMarker, setModalMarker] = useState<any>(null);
   const [modalMap, setModalMap] = useState<any>(null);
@@ -239,6 +259,7 @@ export default function UserFeedPage() {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [currentReportImages, setCurrentReportImages] = useState<string[]>([]);
+  const [isToolbarVisible, setIsToolbarVisible] = useState(true);
 
   const [reportForm, setReportForm] = useState({
     title: "",
@@ -253,6 +274,7 @@ export default function UserFeedPage() {
 
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [previewIndex, setPreviewIndex] = useState(0);
+  const [reportConfirmCoords, setReportConfirmCoords] = useState({ lat: "", lng: "" });
 
   const [reports, setReports] = useState<Report[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
@@ -308,6 +330,8 @@ export default function UserFeedPage() {
     "Other"
   ];
 
+  const showFloatingReportBtn = !isToolbarVisible && !modalVisible;
+
   const getCommenterFirstName = (comment: ReportComment) => {
     if (comment.fName && comment.fName.trim().length > 0) {
       return comment.fName.trim();
@@ -348,6 +372,16 @@ export default function UserFeedPage() {
       .includes(searchTerm.toLowerCase())
   );
 
+  const totalReports = reports.length;
+  const resolvedReports = reports.filter((report) =>
+    (report.status ?? "").toLowerCase().includes("resolve")
+  ).length;
+  const activeReports = Math.max(totalReports - resolvedReports, 0);
+  const urgentReports = reports.filter((report) => report.isUrgent).length;
+  const geoTaggedReports = reports.filter((report) => report.geoTagged).length;
+  const displayName = (userProfile?.fName || "").split(" ")[0] || "there";
+  const locationLabel = userProfile?.municipality ? ` in ${userProfile.municipality}` : "";
+
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) {
@@ -378,7 +412,7 @@ export default function UserFeedPage() {
         });
         if (res.ok) {
           const data = await res.json();
-          console.log("✅ User profile loaded:", data);
+          console.log("User profile loaded:", data);
           console.log("📸 Nav profile picture URL:", data.profilePicture?.url);
 
           const normalizedProfile: UserProfile = {
@@ -430,7 +464,7 @@ export default function UserFeedPage() {
         }
 
         const data = await res.json();
-        console.log("✅ Reports loaded:", data);
+        console.log("Reports loaded:", data);
         console.log("📸 First report user pic:", data[0]?.user?.profilePicture?.url);
 
         const visibleReports = (data || []).filter((r: any) => {
@@ -476,7 +510,7 @@ export default function UserFeedPage() {
       async (position) => {
         const { latitude, longitude } = position.coords;
         
-        console.log('📍 Background location captured:', { latitude, longitude });
+        console.log('Background location captured:', { latitude, longitude });
         
         // Silently update form with GPS coordinates (don't change address or map)
         setReportForm((prev) => ({
@@ -495,7 +529,7 @@ export default function UserFeedPage() {
         setBackgroundLocationFetched(true);
       },
       (error) => {
-        console.log('📍 Background location not available:', error.message);
+        console.log('Background location not available:', error.message);
         // Don't show error to user since this is silent background fetch
       },
       {
@@ -513,13 +547,13 @@ export default function UserFeedPage() {
     }
 
     setGeolocating(true);
-    toast.info("📍 Getting your precise location...");
+    toast.info("Getting your precise location...");
     
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const { latitude, longitude, accuracy } = position.coords;
         
-        console.log('📍 Geo-tagged location:', { latitude, longitude, accuracy });
+        console.log('Geo-tagged location:', { latitude, longitude, accuracy });
         
         try {
           const address = await getAddressFromCoords(latitude, longitude);
@@ -557,7 +591,7 @@ export default function UserFeedPage() {
           }
 
           setBackgroundLocationFetched(true);
-          toast.success(`📍 Location detected! (±${Math.round(accuracy)}m accuracy)`);
+          toast.success(`Location detected! (±${Math.round(accuracy)}m accuracy)`);
         } catch (error) {
           console.error("Error getting address:", error);
           toast.error("Could not get address for this location");
@@ -571,16 +605,16 @@ export default function UserFeedPage() {
         
         switch (error.code) {
           case error.PERMISSION_DENIED:
-            toast.error("📍 Location permission denied. Please enable location access.");
+            toast.error("Location permission denied. Please enable location access.");
             break;
           case error.POSITION_UNAVAILABLE:
-            toast.error("📍 Location information unavailable.");
+            toast.error("Location information unavailable.");
             break;
           case error.TIMEOUT:
-            toast.error("📍 Location request timed out.");
+            toast.error("Location request timed out.");
             break;
           default:
-            toast.error("📍 An error occurred while getting your location.");
+            toast.error("An error occurred while getting your location.");
         }
       },
       {
@@ -591,7 +625,7 @@ export default function UserFeedPage() {
     );
   };
 
-  // ✅ KEEP ONLY THIS ONE map initialization useEffect
+  // Keep only this map initialization useEffect
   useEffect(() => {
     if (!modalVisible || !LRef) return;
 
@@ -604,7 +638,7 @@ export default function UserFeedPage() {
       const mapContainer = document.getElementById("modal-map");
       if (!mapContainer) return;
 
-      // ✅ Clear any existing map instance
+      // Clear any existing map instance
       if (mapContainer.innerHTML !== "") {
         mapContainer.innerHTML = "";
       }
@@ -667,6 +701,12 @@ export default function UserFeedPage() {
       setBackgroundLocationFetched(false);
     };
   }, [modalVisible, LRef]);
+
+  useEffect(() => {
+    if (!modalVisible) {
+      setShowReportConfirm(false);
+    }
+  }, [modalVisible]);
 
   const getAddressFromCoords = async (lat: number, lng: number) => {
     try {
@@ -854,16 +894,16 @@ export default function UserFeedPage() {
   //     }
 
   //     if (src.includes('\\') || src.includes('AppData') || src.includes('C:') || src.includes('Temp')) {
-  //       console.error('❌ Invalid image path (local file detected):', src);
+  //       console.error('Invalid image path (local file detected):', src);
   //       return "/images/broken-streetlights.jpg";
   //     }
 
   //     if (src.startsWith('http://') || src.startsWith('https://')) {
-  //       console.log('✅ Valid image URL:', src);
+  //       console.log('Valid image URL:', src);
   //       return src;
   //     }
 
-  //     console.warn('⚠️ Invalid image format:', src);
+  //     console.warn('Invalid image format:', src);
   //     return "/images/broken-streetlights.jpg";
   //   });
 
@@ -875,7 +915,7 @@ export default function UserFeedPage() {
   //       height={250}
   //       style={{ objectFit: 'cover', borderRadius: '8px' }}
   //       onError={() => {
-  //         console.error('❌ Image failed to load:', imgSrc);
+  //         console.error('Image failed to load:', imgSrc);
   //         setImgSrc("/images/broken-streetlights.jpg");
   //       }}
   //       unoptimized={imgSrc === "/images/broken-streetlights.jpg"}
@@ -917,106 +957,144 @@ export default function UserFeedPage() {
     });
   };
 
-  const handleReportSubmit = async (e: React.FormEvent) => {
-  e.preventDefault();
-
-  if (!reportForm.category) {
-    toast.error("Please select a category.");
-    return;
-  }
-
-  if (reportForm.images.length === 0) {
-    toast.error("Please upload at least one image.");
-    return;
-  }
-
-  // ✅ Get final coordinates from state or hidden inputs
-  const latInput = document.getElementById("latitude") as HTMLInputElement;
-  const lngInput = document.getElementById("longitude") as HTMLInputElement;
-  
-  const finalLat = reportForm.latitude || latInput?.value || "";
-  const finalLng = reportForm.longitude || lngInput?.value || "";
-
-  console.log('📤 Submitting report:', {
-    address: reportForm.address,
-    latitude: finalLat,
-    longitude: finalLng,
-    hasCoordinates: !!(finalLat && finalLng)
-  });
-
-  setIsReportSubmitting(true);
-
-  try {
-    const formData = new FormData();
-    formData.append("title", reportForm.title);
-    formData.append("description", reportForm.description);
-    formData.append("category", reportForm.category);
-    formData.append("isUrgent", String(reportForm.isUrgent));
-    
-    reportForm.images.forEach((image) => {
-      formData.append("images", image);
-    });
-    
-    formData.append("location", reportForm.address);
-    // ✅ Always send coordinates (even if empty)
-    formData.append("latitude", finalLat);
-    formData.append("longitude", finalLng);
-
-    const token = localStorage.getItem("token");
-
-    const res = await fetch(`${API}/reports`, {
-      method: "POST",
-      body: formData,
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      console.log('✅ Report created:', data.report);
-      
-      toast.success(
-        data.report?.geoTagged 
-          ? "📍 Report submitted with GPS location!" 
-          : "✅ Report submitted successfully!"
-      );
-      
-      setModalVisible(false);
-      setReportForm({
-        title: "",
-        description: "",
-        category: "",
-        isUrgent: false,
-        images: [],
-        address: "",
-        latitude: "",
-        longitude: "",
-      });
-      setImagePreviews([]);
-      setPreviewIndex(0);
-      setBackgroundLocationFetched(false);
-
-      const refreshRes = await fetch(`${API}/reports`);
-      if (refreshRes.ok) {
-        const data = await refreshRes.json();
-        const visibleReports = (data || []).filter((r: any) => {
-          const status = (r?.status || "").toString();
-          return !/approval/i.test(status);
-        });
-        setReports(visibleReports);
-      }
-    } else {
-      const errorData = await res.json();
-      toast.error(errorData.message || "Failed to submit report");
+  const validateReportForm = () => {
+    if (!reportForm.category) {
+      toast.error("Please select a category.");
+      return false;
     }
-  } catch (error) {
-    console.error("Submission error:", error);
-    toast.error("An error occurred while submitting the report.");
-  } finally {
-    setIsReportSubmitting(false);
-  }
-};
+
+    if (reportForm.images.length === 0) {
+      toast.error("Please upload at least one image.");
+      return false;
+    }
+
+    if (!reportForm.title.trim()) {
+      toast.error("Give your report a clear title.");
+      return false;
+    }
+
+    if (!reportForm.address.trim()) {
+      toast.error("Please provide the location of the issue.");
+      return false;
+    }
+
+    return true;
+  };
+
+  const computeFinalCoordinates = () => {
+    const latInput = document.getElementById("latitude") as HTMLInputElement | null;
+    const lngInput = document.getElementById("longitude") as HTMLInputElement | null;
+    const latRaw = reportForm.latitude || latInput?.value || "";
+    const lngRaw = reportForm.longitude || lngInput?.value || "";
+    return {
+      lat: latRaw ? latRaw.toString() : "",
+      lng: lngRaw ? lngRaw.toString() : "",
+    };
+  };
+
+  const handleReportSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isReportSubmitting) return;
+    if (!validateReportForm()) return;
+
+    const coords = computeFinalCoordinates();
+    setReportConfirmCoords(coords);
+    setShowReportConfirm(true);
+  };
+
+  const submitReport = async () => {
+    if (isReportSubmitting) return;
+
+    const coords = reportConfirmCoords.lat || reportConfirmCoords.lng
+      ? reportConfirmCoords
+      : computeFinalCoordinates();
+
+    console.log('Submitting report:', {
+      address: reportForm.address,
+      latitude: coords.lat,
+      longitude: coords.lng,
+      hasCoordinates: !!(coords.lat && coords.lng)
+    });
+
+    setShowReportConfirm(false);
+    setIsReportSubmitting(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("title", reportForm.title.trim());
+      formData.append("description", reportForm.description);
+      formData.append("category", reportForm.category);
+      formData.append("isUrgent", String(reportForm.isUrgent));
+
+      reportForm.images.forEach((image) => {
+        formData.append("images", image);
+      });
+
+      formData.append("location", reportForm.address);
+      formData.append("latitude", coords.lat);
+      formData.append("longitude", coords.lng);
+
+      const token = localStorage.getItem("token");
+
+      const res = await fetch(`${API}/reports`, {
+        method: "POST",
+        body: formData,
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        console.log('Report created:', data.report);
+
+        toast.success(
+          data.report?.geoTagged
+            ? "Report submitted with GPS location!"
+            : "Report submitted successfully!"
+        );
+
+        setModalVisible(false);
+        setReportForm({
+          title: "",
+          description: "",
+          category: "",
+          isUrgent: false,
+          images: [],
+          address: "",
+          latitude: "",
+          longitude: "",
+        });
+        setImagePreviews([]);
+        setPreviewIndex(0);
+        setBackgroundLocationFetched(false);
+        setReportConfirmCoords({ lat: "", lng: "" });
+
+        const refreshRes = await fetch(`${API}/reports`);
+        if (refreshRes.ok) {
+          const data = await refreshRes.json();
+          const visibleReports = (data || []).filter((r: any) => {
+            const status = (r?.status || "").toString();
+            return !/approval/i.test(status);
+          });
+          setReports(visibleReports);
+        }
+      } else {
+        const errorData = await res.json();
+        toast.error(errorData.message || "Failed to submit report");
+      }
+    } catch (error) {
+      console.error("Submission error:", error);
+      toast.error("An error occurred while submitting the report.");
+    } finally {
+      setIsReportSubmitting(false);
+    }
+  };
+
+  const handleCancelReportConfirm = () => {
+    if (isReportSubmitting) return;
+    setShowReportConfirm(false);
+  };
 
   const handleFlagSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1102,6 +1180,25 @@ export default function UserFeedPage() {
     };
     fetchUserId();
   }, [API]);
+
+  useEffect(() => {
+    const target = toolbarRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsToolbarVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0, rootMargin: "-8px 0px 0px 0px" }
+    );
+
+    observer.observe(target);
+
+    return () => observer.disconnect();
+  }, []);
 
   const openLightbox = (images: string[], index: number) => {
     setCurrentReportImages(images);
@@ -1217,7 +1314,7 @@ export default function UserFeedPage() {
     }
   };
 
-  // ✅ Keep only ONE ReportImage component declaration (this one)
+  // Keep only this ReportImage component declaration
   const ReportImage = ({ src, alt }: { src: string; alt: string }) => {
     const [imgSrc, setImgSrc] = useState(() => {
       if (!src) {
@@ -1226,16 +1323,16 @@ export default function UserFeedPage() {
       }
 
       if (src.includes('\\') || src.includes('AppData') || src.includes('C:') || src.includes('Temp')) {
-        console.error('❌ Invalid image path (local file detected):', src);
+        console.error('Invalid image path (local file detected):', src);
         return "/images/broken-streetlights.jpg";
       }
 
       if (src.startsWith('http://') || src.startsWith('https://')) {
-        console.log('✅ Valid image URL:', src);
+        console.log('Valid image URL:', src);
         return src;
       }
 
-      console.warn('⚠️ Invalid image format:', src);
+      console.warn('Invalid image format:', src);
       return "/images/broken-streetlights.jpg";
     });
 
@@ -1247,7 +1344,7 @@ export default function UserFeedPage() {
         height={250}
         style={{ objectFit: 'cover', borderRadius: '8px' }}
         onError={() => {
-          console.error('❌ Image failed to load:', imgSrc);
+          console.error('Image failed to load:', imgSrc);
           setImgSrc("/images/broken-streetlights.jpg");
         }}
         unoptimized={imgSrc === "/images/broken-streetlights.jpg"}
@@ -1263,6 +1360,13 @@ export default function UserFeedPage() {
         <link
           href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Poppins:wght@300;400;600;700&display=swap"
           rel="stylesheet"
+        />
+        <link
+          rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+          integrity="sha512-SzlrxWUlpfuzQ+pcUCosxcglQRNAq/DZjVsC0lE40xsADsfeQoEypE+enwcOiGjk/bSuGGKHEyjSoQ1zVisanQ=="
+          crossOrigin="anonymous"
+          referrerPolicy="no-referrer"
         />
         <script
           src="https://kit.fontawesome.com/830b39c5c0.js"
@@ -1306,39 +1410,44 @@ export default function UserFeedPage() {
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label="Toggle menu"
           >
-            ☰
+            <i className="fa-solid fa-bars" aria-hidden="true"></i>
           </button>
 
           <ul className={`${styles.navList} ${menuOpen ? styles.open : ""}`}>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-map' ? styles.active : ''}`} href="/user-map">
-                Map
+                <i className="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                <span>Map</span>
               </Link>
             </li>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-feed' ? styles.active : ''}`} href="/user-feed">
-                Feed
+                <i className="fa-solid fa-newspaper" aria-hidden="true"></i>
+                <span>Feed</span>
               </Link>
             </li>
             <li>
               <Link className={`${styles.navLink} ${pathname === '/user-myreports' ? styles.active : ''}`} href="/user-myreports">
-                My Reports
+                <i className="fa-solid fa-flag" aria-hidden="true"></i>
+                <span>My Reports</span>
               </Link>
             </li>
             <li>
-              <Link href="/user-profile" className={styles.profileLink}>
-                <img
-                  id="profilePic"
-                  src={profilePicUrl}
-                  alt="User Profile"
-                  className={styles.profilePic}
-                  style={{ 
-                    width: '44px', 
-                    height: '44px', 
-                    borderRadius: '8px',
-                    objectFit: 'cover'
-                  }}
-                />
+              <Link
+                href="/user-profile"
+                className={`${styles.profileLink} ${pathname === '/user-profile' ? styles.activeProfile : ''}`}
+              >
+                <span className={styles.profileAvatar}>
+                  <img
+                    src={profilePicUrl}
+                    alt="User profile"
+                    onError={(event) => {
+                      (event.target as HTMLImageElement).src = defaultProfilePic;
+                    }}
+                  />
+                </span>
+                <span className={styles.profileText}>Profile</span>
+                <i className="fa-solid fa-chevron-right" aria-hidden="true"></i>
               </Link>
             </li>
           </ul>
@@ -1352,7 +1461,7 @@ export default function UserFeedPage() {
               onClick={handleDismissProfileBanner}
               aria-label="Dismiss profile reminder"
             >
-              ✕
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <div className={styles.bannerContent}>
               <p className={styles.bannerText}>
@@ -1372,24 +1481,105 @@ export default function UserFeedPage() {
 
       <main className={styles.pageWrap}>
         <div className={styles.feedContainer}>
-          <div className={styles.toolbar} role="toolbar" aria-label="Reports toolbar">
-          <div className={styles.toolbarInner}>
-            <button
-              className={`${styles.reportBtn} btn btnPrimary`}
-              onClick={() => setModalVisible(true)}
-            >
-              + Add Report
-            </button>
-
-            <input
-              type="text"
-              className={styles.searchInput}
-              placeholder="Search reports..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
+          <div
+            className={styles.toolbar}
+            role="toolbar"
+            aria-label="Reports toolbar"
+            ref={toolbarRef}
+          >
+            <div className={styles.toolbarInner}>
+              <div className={styles.toolbarActions}>
+                <button
+                  type="button"
+                  className={styles.reportBtn}
+                  onClick={() => setModalVisible(true)}
+                >
+                  <i className="fa-solid fa-circle-plus" aria-hidden="true"></i>
+                  <span>New Report</span>
+                </button>
+                <Link className={styles.secondaryAction} href="/user-myreports">
+                  <i className="fa-solid fa-list-check" aria-hidden="true"></i>
+                  <span>My Reports</span>
+                </Link>
+              </div>
+              <div className={styles.toolbarSearch}>
+                <div className={styles.searchField}>
+                  <i className={`fa-solid fa-magnifying-glass ${styles.searchIcon}`} aria-hidden="true"></i>
+                  <input
+                    type="text"
+                    className={styles.searchInput}
+                    placeholder="Search reports by title, location, or author"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+                <span className={styles.toolbarPill}>
+                  Showing {filteredReports.length} of {totalReports}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
+
+          <section className={styles.hero} aria-labelledby="feedHeroTitle">
+            <div className={styles.heroContent}>
+              <div className={styles.heroHeading}>
+                <span className={styles.heroKicker}>Hello, {displayName}</span>
+                <h1 id="feedHeroTitle" className={styles.heroTitle}>
+                  Keep the community informed{locationLabel}
+                </h1>
+                <p className={styles.heroSubtitle}>
+                  Track neighborhood reports as they unfold and coordinate with fellow residents in real time.
+                </p>
+                <div className={styles.heroActions}>
+                  <button
+                    type="button"
+                    className={`${styles.reportBtn} btn btnPrimary`}
+                    onClick={() => setModalVisible(true)}
+                  >
+                    <i className="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+                    <span>Report an Issue</span>
+                  </button>
+                  <Link className={styles.secondaryAction} href="/user-map">
+                    <i className="fa-solid fa-map-location-dot" aria-hidden="true"></i>
+                    <span>View Live Map</span>
+                  </Link>
+                  <span className={`${styles.toolbarPill} ${styles.heroNote}`}>
+                    {totalReports} community reports logged
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className={styles.heroStats}>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-bullhorn"></i>
+                </span>
+                <span className={styles.statValue}>{activeReports}</span>
+                <span className={styles.statLabel}>Active updates</span>
+              </div>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-circle-check"></i>
+                </span>
+                <span className={styles.statValue}>{resolvedReports}</span>
+                <span className={styles.statLabel}>Resolved issues</span>
+              </div>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-location-crosshairs"></i>
+                </span>
+                <span className={styles.statValue}>{geoTaggedReports}</span>
+                <span className={styles.statLabel}>Geo-tagged reports</span>
+              </div>
+              <div className={styles.statCard}>
+                <span className={styles.statIcon} aria-hidden="true">
+                  <i className="fa-solid fa-bolt"></i>
+                </span>
+                <span className={styles.statValue}>{urgentReports}</span>
+                <span className={styles.statLabel}>Urgent alerts</span>
+              </div>
+            </div>
+          </section>
           <section className={styles.feedMain}>
             <section id="reportList" className={styles.feedList}>
                 {reportsLoading ? (
@@ -1524,7 +1714,7 @@ export default function UserFeedPage() {
                                     className={styles.reportImageItem}
                                     style={{ position: 'relative' }}
                                   >
-                                    {/* ✅ Add AI Analysis Button */}
+                                    {/* AI analysis quick action */}
                                     <button
                                       className={styles.aiAnalyzeBtn}
                                       onClick={(e) => {
@@ -1782,6 +1972,17 @@ export default function UserFeedPage() {
               )}
             </section>
           </section>
+          {showFloatingReportBtn && (
+            <button
+              type="button"
+              className={styles.floatingReportBtn}
+              onClick={() => setModalVisible(true)}
+              aria-label="Add a new report"
+            >
+              <i className="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+              <span>New Report</span>
+            </button>
+          )}
         </div>
       </main>
 
@@ -1802,7 +2003,7 @@ export default function UserFeedPage() {
               onClick={closeCommenterModal}
               aria-label="Close commenter details"
             >
-              ✕
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
             <div className={styles.commenterHeader}>
               {activeCommenter.profilePicture ? (
@@ -1996,7 +2197,7 @@ export default function UserFeedPage() {
                           onClick={() => handleRemovePreview(previewIndex)}
                           aria-label="Remove image"
                         >
-                          ✖
+                          <i className="fa-solid fa-xmark" aria-hidden="true"></i>
                         </button>
                       </div>
                     ) : (
@@ -2016,7 +2217,7 @@ export default function UserFeedPage() {
               <div className={styles.formRight}>
                 <label className={styles.inputLabel} htmlFor="address">Location</label>
                 
-                {/* ✅ Location Input with "Use My Location" Button */}
+                {/* Location input with quick geolocate option */}
                 <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
                   <input
                     className={styles.input}
@@ -2089,6 +2290,89 @@ export default function UserFeedPage() {
         </div>
       )}
 
+      {showReportConfirm && (
+        <div
+          className={`${styles.modal} ${styles.confirmBackdrop}`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="feedConfirmTitle"
+          onClick={handleCancelReportConfirm}
+        >
+          <div
+            className={styles.modalConfirmCard}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={styles.confirmClose}
+              onClick={handleCancelReportConfirm}
+              aria-label="Cancel submission"
+            >
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+            <div className={styles.confirmHeader}>
+              <span className={styles.confirmIcon} aria-hidden="true">
+                <i className="fa-solid fa-clipboard-check"></i>
+              </span>
+              <div>
+                <h3 id="feedConfirmTitle" className={styles.confirmTitle}>Submit this report?</h3>
+                <p className={styles.confirmSubtitle}>
+                  Take a moment to review the summary. You can return to the form if you need to adjust anything.
+                </p>
+              </div>
+            </div>
+            <ul className={styles.confirmList}>
+              <li>
+                <span className={styles.confirmLabel}>Title</span>
+                <span className={styles.confirmValue}>{reportForm.title || "Not provided"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Category</span>
+                <span className={styles.confirmValue}>{reportForm.category || "Not selected"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Location</span>
+                <span className={styles.confirmValue}>{reportForm.address || "No location set"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Coordinates</span>
+                <span className={styles.confirmValue}>
+                  {reportConfirmCoords.lat && reportConfirmCoords.lng
+                    ? `${reportConfirmCoords.lat}, ${reportConfirmCoords.lng}`
+                    : "No pin placed"}
+                </span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Attachments</span>
+                <span className={styles.confirmValue}>{reportForm.images.length} image{reportForm.images.length === 1 ? "" : "s"}</span>
+              </li>
+              <li>
+                <span className={styles.confirmLabel}>Urgency</span>
+                <span className={styles.confirmValue}>{reportForm.isUrgent ? "Marked urgent" : "Standard priority"}</span>
+              </li>
+            </ul>
+            <div className={styles.confirmActions}>
+              <button
+                type="button"
+                className={styles.confirmSecondary}
+                onClick={handleCancelReportConfirm}
+                disabled={isReportSubmitting}
+              >
+                Review details
+              </button>
+              <button
+                type="button"
+                className={styles.confirmPrimary}
+                onClick={submitReport}
+                disabled={isReportSubmitting}
+              >
+                {isReportSubmitting ? "Submitting…" : "Submit report"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {pendingDeleteComment && (
         <div
           className={styles.confirmModalOverlay}
@@ -2102,7 +2386,9 @@ export default function UserFeedPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className={styles.confirmModalHeader}>
-              <span className={styles.confirmModalIcon} aria-hidden="true">🗑️</span>
+              <span className={styles.confirmModalIcon} aria-hidden="true">
+                <i className="fa-solid fa-trash-can"></i>
+              </span>
               <div>
                 <h3 id="deleteCommentTitle" className={styles.confirmModalTitle}>Delete comment?</h3>
                 <p className={styles.confirmModalSubtitle}>This action cannot be undone.</p>
@@ -2205,7 +2491,7 @@ export default function UserFeedPage() {
         </div>
       )}
 
-      {/* ✅ Image Lightbox Modal */}
+      {/* Image lightbox modal */}
       {lightboxOpen && (
         <div className={styles.lightboxBackdrop} onClick={closeLightbox}>
           <div className={styles.lightboxContainer} onClick={(e) => e.stopPropagation()}>
@@ -2215,7 +2501,7 @@ export default function UserFeedPage() {
               onClick={closeLightbox}
               aria-label="Close lightbox"
             >
-              <i className="fa-solid fa-times"></i>
+              <i className="fa-solid fa-xmark"></i>
             </button>
 
             {/* Previous Button */}
@@ -2277,56 +2563,66 @@ export default function UserFeedPage() {
 
       {/* AI Analysis Modal */}
       {aiAnalysisModal && (
-        <div className={styles.modal} role="dialog" aria-modal="true">
-          <div className={styles.modalContent} style={{ maxWidth: '600px' }}>
+        <div
+          className={styles.aiModalOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="aiAnalysisTitle"
+          onClick={() => setAiAnalysisModal(false)}
+        >
+          <div
+            className={styles.aiModalCard}
+            onClick={(event) => event.stopPropagation()}
+          >
             <button
-              className={styles.close}
+              type="button"
+              className={styles.aiModalClose}
               onClick={() => setAiAnalysisModal(false)}
-              aria-label="Close"
+              aria-label="Close analysis"
             >
-              &times;
+              <i className="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
-            <h2 className={styles.modalTitle}>
-              <i className="fa-solid fa-robot" style={{ marginRight: '10px', color: '#3b82f6' }}></i>
-              AI Image Analysis
-            </h2>
-
-            {aiAnalyzing ? (
-              <div className={styles.aiAnalyzing}>
-                <i className="fa-solid fa-spinner fa-spin" style={{ marginRight: '8px' }}></i>
-                Analyzing image, please wait...
+            <div className={styles.aiModalHeader}>
+              <span className={styles.aiModalIcon} aria-hidden="true">
+                <i className="fa-solid fa-robot"></i>
+              </span>
+              <div>
+                <h3 id="aiAnalysisTitle" className={styles.aiModalTitle}>AI Image Analysis</h3>
+                <p className={styles.aiModalSubtitle}>
+                  Smart descriptions generated from your report imagery.
+                </p>
               </div>
-            ) : aiAnalysisResult ? (
-              <div className={styles.aiAnalysisResult}>
-                <div className={styles.aiAnalysisImageWrapper}>
-                  <img
-                    src={aiAnalysisResult.imageUrl}
-                    alt="Analyzed image"
-                    className={styles.aiAnalysisImage}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = "/images/broken-streetlights.jpg";
-                    }}
-                  />
-                </div>
-                <div className={styles.aiAnalysisDetails}>
-                  <p className={styles.aiAnalysisDescription}>
-                    <strong>Description:</strong> {aiAnalysisResult.description}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <p className={styles.aiAnalysisPrompt}>
-                Click on an image to analyze it with AI for automated description and tagging.
-              </p>
-            )}
+            </div>
 
-            <div className={styles.modalActions}>
-              <button
-                className={`${styles.submitBtn} btn btnPrimary`}
-                onClick={() => setAiAnalysisModal(false)}
-              >
-                Close
-              </button>
+            <div className={styles.aiModalBody}>
+              {aiAnalyzing ? (
+                <div className={styles.aiAnalyzing} role="status" aria-live="polite">
+                  <i className="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                  <span>Analyzing image, please wait…</span>
+                </div>
+              ) : aiAnalysisResult ? (
+                <div className={styles.aiAnalysisResult}>
+                  <div className={styles.aiAnalysisImageWrapper}>
+                    <img
+                      src={aiAnalysisResult.imageUrl}
+                      alt="Analyzed image"
+                      className={styles.aiAnalysisImage}
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = "/images/broken-streetlights.jpg";
+                      }}
+                    />
+                  </div>
+                  <div className={styles.aiAnalysisDetails}>
+                    <p className={styles.aiAnalysisDescription}>
+                      <strong>Description:</strong> {aiAnalysisResult.description}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className={styles.aiAnalysisPrompt}>
+                  Click on an image to analyze it with AI for automated description and tagging.
+                </p>
+              )}
             </div>
           </div>
         </div>
