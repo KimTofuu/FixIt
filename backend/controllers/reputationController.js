@@ -1,7 +1,6 @@
 const User = require('../models/Users');
 const Report = require('../models/Report');
 
-// Reputation point values
 const REPUTATION_POINTS = {
   CREATE_REPORT: 10,
   VERIFIED_REPORT: 50,
@@ -11,7 +10,6 @@ const REPUTATION_POINTS = {
   FIRST_REPORT: 20,
 };
 
-// Helper function to calculate level based on points
 const calculateLevel = (points) => {
   if (points >= 1000) return 'Legend';
   if (points >= 500) return 'Expert';
@@ -21,7 +19,6 @@ const calculateLevel = (points) => {
   return 'Newcomer';
 };
 
-// Get user reputation
 exports.getUserReputation = async (req, res) => {
   try {
     const userId = req.params.userId || req.userId;
@@ -46,7 +43,6 @@ exports.getUserReputation = async (req, res) => {
   }
 };
 
-// Award reputation for creating a report
 exports.awardReportCreation = async (userId) => {
   try {
     const user = await User.findById(userId);
@@ -54,10 +50,9 @@ exports.awardReportCreation = async (userId) => {
     
     user.reputation.totalReports += 1;
     
-    // Award points
     let points = REPUTATION_POINTS.CREATE_REPORT;
     if (user.reputation.totalReports === 1) {
-      points += REPUTATION_POINTS.FIRST_REPORT; // Bonus for first report
+      points += REPUTATION_POINTS.FIRST_REPORT;
     }
     
     await user.addReputationPoints(points, 'Creating a report');
@@ -69,7 +64,6 @@ exports.awardReportCreation = async (userId) => {
   }
 };
 
-// Award reputation for verified report
 exports.awardVerifiedReport = async (userId) => {
   try {
     const user = await User.findById(userId);
@@ -85,7 +79,6 @@ exports.awardVerifiedReport = async (userId) => {
   }
 };
 
-// Award reputation for resolved report
 exports.awardResolvedReport = async (reportId) => {
   try {
     const report = await Report.findById(reportId).populate('user');
@@ -108,7 +101,6 @@ exports.awardResolvedReport = async (reportId) => {
   }
 };
 
-// Award helpful vote reputation
 const awardHelpfulVote = async (userId) => {
   try {
     const user = await User.findById(userId);
@@ -116,7 +108,6 @@ const awardHelpfulVote = async (userId) => {
       throw new Error('User not found');
     }
 
-    // Initialize reputation if it doesn't exist
     if (!user.reputation) {
       user.reputation = {
         points: 0,
@@ -129,11 +120,9 @@ const awardHelpfulVote = async (userId) => {
       };
     }
 
-    // Award points
-    user.reputation.points += REPUTATION_POINTS.HELPFUL_VOTE; // 5 points
+    user.reputation.points += REPUTATION_POINTS.HELPFUL_VOTE;
     user.reputation.helpfulVotes = (user.reputation.helpfulVotes || 0) + 1;
 
-    // Update level based on points
     user.reputation.level = calculateLevel(user.reputation.points);
 
     await user.save();
@@ -147,7 +136,6 @@ const awardHelpfulVote = async (userId) => {
   }
 };
 
-// Vote report as helpful
 exports.voteHelpful = async (req, res) => {
   try {
     const { reportId } = req.params;
@@ -172,7 +160,6 @@ exports.voteHelpful = async (req, res) => {
       votedBy: report.votedBy
     });
 
-    // Check if user is voting their own report
     const reportAuthorId = report.user._id.toString();
     const voterUserId = userId.toString();
 
@@ -181,12 +168,10 @@ exports.voteHelpful = async (req, res) => {
       return res.status(400).json({ message: "You can't vote your own report" });
     }
 
-    // Initialize votedBy array if it doesn't exist
     if (!report.votedBy) {
       report.votedBy = [];
     }
 
-    // Check if user already voted (convert all IDs to strings for comparison)
     const hasVoted = report.votedBy.some(id => id.toString() === voterUserId);
     
     if (hasVoted) {
@@ -194,7 +179,6 @@ exports.voteHelpful = async (req, res) => {
       return res.status(400).json({ message: 'You already voted this report as helpful' });
     }
 
-    // Add vote
     report.helpfulVotes = (report.helpfulVotes || 0) + 1;
     report.votedBy.push(userId);
     
@@ -205,20 +189,17 @@ exports.voteHelpful = async (req, res) => {
       votedBy: report.votedBy
     });
 
-    // Award reputation to report author
     try {
       await awardHelpfulVote(report.user._id);
       console.log('✅ Reputation awarded to author');
     } catch (repError) {
       console.error('❌ Reputation award error:', repError);
-      // Don't fail the whole request if reputation fails
     }
 
-    // Return the updated data with IDs as strings
     res.json({
       message: 'Vote recorded',
       helpfulVotes: report.helpfulVotes,
-      votedBy: report.votedBy.map(id => id.toString()) // Convert ObjectIds to strings
+      votedBy: report.votedBy.map(id => id.toString())
     });
   } catch (err) {
     console.error('❌ Vote helpful error:', err);
@@ -229,7 +210,6 @@ exports.voteHelpful = async (req, res) => {
   }
 };
 
-// Get leaderboard
 exports.getLeaderboard = async (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 10;
