@@ -1,6 +1,6 @@
 const { google } = require('googleapis');
 const User = require('../models/Users');
-const SuspendedUser = require('../models/Suspended'); // ✅ Add this import
+const SuspendedUser = require('../models/Suspended');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 
@@ -21,7 +21,7 @@ exports.googleAuth = (req, res) => {
 };
 
 exports.googleCallback = async (req, res) => {
-  let email = ''; // Declare email outside try block for error handling
+  let email = ''; 
   
   try {
     console.log('=== Google Callback Start ===');
@@ -48,7 +48,6 @@ exports.googleCallback = async (req, res) => {
       return res.redirect(`${FRONTEND_URL}/login?error=no_email`);
     }
 
-    // ✅ Check if user is suspended FIRST
     console.log('Checking if user is suspended...');
     const suspendedUser = await SuspendedUser.findOne({ email });
     
@@ -81,10 +80,10 @@ exports.googleCallback = async (req, res) => {
         fName: data.given_name || data.name?.split(' ')[0] || 'User',
         lName: data.family_name || data.name?.split(' ').slice(1).join(' ') || '',
         email: email,
-        contactNum: '', // Optional, will be filled in profile
-        password: randomPassword, // Random hash, Google users won't use it
-        barangay: '', // Will be filled in profile completion
-        address: '', // Will be filled in profile completion
+        contactNum: '',
+        password: randomPassword, 
+        barangay: '', 
+        address: '', 
         lastLogin: new Date(),
         profilePicture: { 
           url: data.picture || '', 
@@ -103,7 +102,7 @@ exports.googleCallback = async (req, res) => {
     } else {
       console.log('✅ Existing user found:', user._id);
       
-      // ✅ Update last login for existing users
+      
       user.lastLogin = new Date();
       await user.save();
     }
@@ -119,7 +118,6 @@ exports.googleCallback = async (req, res) => {
       { expiresIn: '7d' }
     );
 
-    // Check if profile is incomplete
     const needsProfileCompletion = !user.barangay || !user.address;
 
     if (needsProfileCompletion) {
@@ -135,7 +133,6 @@ exports.googleCallback = async (req, res) => {
     console.error('Error:', err.message);
     console.error('Stack:', err.stack);
     
-    // ✅ Check again if this was a suspension-related error
     if (email) {
       try {
         const suspendedUser = await SuspendedUser.findOne({ email });

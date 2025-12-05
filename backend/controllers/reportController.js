@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const Report = require('../models/Report');
 const User = require('../models/Users');
-const ResolvedReport = require('../models/ResolvedReport'); // 1. Add this import
+const ResolvedReport = require('../models/ResolvedReport'); 
 const { cloudinary, upload } = require('../config/cloudinary');
 const { sendEmailBrevo } = require('../config/emailConfig'); 
 const reputationController = require('./reputationController');
@@ -32,7 +32,7 @@ const resolveMongoIdString = (value) => {
         const parsed = JSON.parse(trimmed);
         return resolveMongoIdString(parsed);
       } catch (err) {
-        // ignore JSON parse error and fall through
+       
       }
     }
 
@@ -97,7 +97,7 @@ const findCommentById = (comments = [], rawCommentId) => {
   );
 };
 
-// Helper function to format reports with string IDs
+
 const formatReportsWithStringIds = (reports) => {
   return reports.map(report => {
     const reportObj = report.toObject ? report.toObject() : report;
@@ -112,10 +112,10 @@ const formatReportsWithStringIds = (reports) => {
   });
 };
 
-// ✅ Update multer configuration to handle multiple files
-const uploadMultiple = upload.array('images', 5); // Max 5 images
 
-// Create a new report
+const uploadMultiple = upload.array('images', 5); 
+
+
 exports.createReport = async (req, res) => {
   try {
     const { 
@@ -128,7 +128,6 @@ exports.createReport = async (req, res) => {
       isUrgent 
     } = req.body;
 
-    // ✅ Fix: Get userId correctly from authenticated user
     const userId = req.user?.userId || req.user?.id || req.userId;
     const mongoose = require('mongoose');
     let userObjectId;
@@ -152,11 +151,9 @@ exports.createReport = async (req, res) => {
 
     console.log('👤 Creating report for user:', userObjectId);
 
-    // ✅ Parse coordinates
     const parsedLat = latitude ? parseFloat(latitude) : null;
     const parsedLng = longitude ? parseFloat(longitude) : null;
 
-    // ✅ Check if location was geo-tagged (has valid GPS coordinates)
     const hasGPSCoords = parsedLat !== null && 
                         parsedLng !== null && 
                         !isNaN(parsedLat) && 
@@ -164,10 +161,8 @@ exports.createReport = async (req, res) => {
                         parsedLat >= -90 && parsedLat <= 90 &&
                         parsedLng >= -180 && parsedLng <= 180;
 
-    // ✅ Parse isUrgent value
     const isUrgentValue = isUrgent === 'true' || isUrgent === true;
 
-    // ✅ Set status based on urgency
     const reportStatus = isUrgentValue ? 'pending' : 'awaiting-approval';
 
     console.log('📍 Location data:', {
@@ -182,7 +177,6 @@ exports.createReport = async (req, res) => {
       status: reportStatus
     });
 
-    // Handle multiple images
     let imageUrls = [];
     if (req.files && req.files.length > 0) {
       const uploadPromises = req.files.map(file =>
@@ -210,7 +204,7 @@ exports.createReport = async (req, res) => {
       geoTaggedAt: hasGPSCoords ? new Date() : null,
       isUrgent: isUrgentValue,
       images: imageUrls,
-      status: reportStatus, // ✅ Fixed: Use dynamic status based on urgency
+      status: reportStatus, 
     });
 
     await report.save();
@@ -266,10 +260,8 @@ exports.updateReportStatus = async (req, res) => {
       return res.json(report);
     }
 
-    // --- Handle 'resolved' status: Move the report ---
     console.log(`📦 Attempting to resolve and move report ID: ${reportId}`);
     
-    // Find the original report
     const originalReport = await Report.findById(reportId).lean();
     if (!originalReport) {
       return res.status(404).json({ message: 'Original report not found to resolve' });
@@ -285,19 +277,18 @@ exports.updateReportStatus = async (req, res) => {
       hasComments: originalReport.comments?.length || 0
     });
 
-    // Create a new ResolvedReport document with ALL necessary fields
     const resolvedReportData = {
       originalReportId: originalReport._id,
       title: originalReport.title,
       description: originalReport.description,
-      category: originalReport.category, // ADDED
+      category: originalReport.category,
       image: originalReport.image || (originalReport.images?.[0]) || null,
-      images: originalReport.images || [], // ADDED
-      videos: originalReport.videos || [], // ADDED
+      images: originalReport.images || [], 
+      videos: originalReport.videos || [], 
       location: originalReport.location,
       latitude: originalReport.latitude || null,
       longitude: originalReport.longitude || null,
-      isUrgent: originalReport.isUrgent || false, // ADDED
+      isUrgent: originalReport.isUrgent || false, 
       user: originalReport.user,
       comments: (originalReport.comments || []).map(c => ({
         userId: c.userId,
@@ -312,7 +303,7 @@ exports.updateReportStatus = async (req, res) => {
         createdAt: c.createdAt || new Date()
       })),
       createdAt: originalReport.createdAt || new Date(),
-      updatedAt: originalReport.updatedAt || new Date(), // ADDED
+      updatedAt: originalReport.updatedAt || new Date(), 
       resolvedAt: new Date(),
     };
 
@@ -328,15 +319,12 @@ exports.updateReportStatus = async (req, res) => {
 
     const newResolvedReport = new ResolvedReport(resolvedReportData);
     
-    // Save the new ResolvedReport
     await newResolvedReport.save();
     console.log(`✅ Report ${reportId} successfully saved to ResolvedReport collection.`);
 
-    // Delete the original report from the main collection
     await Report.findByIdAndDelete(reportId);
     console.log(`✅ Original report ${reportId} deleted from Report collection.`);
 
-    // Award reputation points to the user who reported it
     if (reputationController?.awardResolvedReport) {
       try {
         await reputationController.awardResolvedReport(originalReport.user);
@@ -346,13 +334,11 @@ exports.updateReportStatus = async (req, res) => {
       }
     }
 
-    // Populate the user field before returning
     const populatedReport = await ResolvedReport.findById(newResolvedReport._id)
       .populate('user', 'fName lName email profilePicture reputation');
 
     console.log('🎉 Report successfully resolved and archived!');
 
-    // Return a success response
     res.json({
       message: 'Report marked as resolved and archived successfully.',
       resolvedReport: populatedReport,
@@ -367,12 +353,10 @@ exports.updateReportStatus = async (req, res) => {
   }
 };
 
-// When admin verifies a report
 exports.verifyReport = async (req, res) => {
   try {
     const { reportId } = req.params;
-    const userId = req.user?.userId || req.userId; // Fixed
-    
+    const userId = req.user?.userId || req.userId; 
     const report = await Report.findById(reportId);
     if (!report) {
       return res.status(404).json({ message: 'Report not found' });
@@ -383,7 +367,6 @@ exports.verifyReport = async (req, res) => {
     report.verifiedAt = new Date();
     await report.save();
     
-    // Award reputation
     try {
       await reputationController.awardVerifiedReport(report.user);
       console.log('✅ Reputation awarded for verified report');
@@ -398,18 +381,15 @@ exports.verifyReport = async (req, res) => {
   }
 };
 
-// Get all reports with user details
 exports.getAllReports = async (req, res) => {
   try {
     const reports = await Report.find({ status: { $ne: 'Rejected' } })
       .populate('user', 'fName lName email profilePicture reputation')
       .sort({ createdAt: -1 });
 
-    // Normalize votedBy to always be strings
     const normalizedReports = reports.map(report => {
       const reportObj = report.toObject();
       
-      // Ensure votedBy is an array of strings
       if (reportObj.votedBy) {
         reportObj.votedBy = reportObj.votedBy.map(id => id.toString());
       } else {
@@ -426,7 +406,6 @@ exports.getAllReports = async (req, res) => {
   }
 };
 
-// Get all pending reports
 exports.getAllPendingReports = async (req, res) => {
   try {
     const reports = await Report.find({ status: 'pending' })
@@ -438,7 +417,6 @@ exports.getAllPendingReports = async (req, res) => {
   }
 };
 
-// Get all in-progress reports
 exports.getAllInProgressReports = async (req, res) => {
   try {
     const reports = await Report.find({ status: 'in-progress' })
@@ -450,7 +428,6 @@ exports.getAllInProgressReports = async (req, res) => {
   }
 };
 
-// Get all resolved reports
 exports.getAllResolvedReports = async (req, res) => {
   try {
     console.log('📋 Fetching all resolved reports...');
@@ -462,9 +439,7 @@ exports.getAllResolvedReports = async (req, res) => {
 
     console.log(`✅ Found ${resolvedReports.length} resolved reports`);
 
-    // ✅ Transform to match the frontend Report interface
     const transformedReports = resolvedReports.map(report => {
-      // ✅ Get original images - check multiple fields for compatibility
       const originalImages = report.originalImages && report.originalImages.length > 0
         ? report.originalImages
         : report.images && report.images.length > 0
@@ -491,13 +466,11 @@ exports.getAllResolvedReports = async (req, res) => {
         status: 'resolved',
         user: report.user,
         isUrgent: report.isUrgent,
-        // ✅ Include ALL image fields for maximum compatibility
-        images: originalImages, // Main field used by frontend
-        originalImages: originalImages, // Backup field
-        image: report.image, // Legacy single image field
+        images: originalImages,
+        originalImages: originalImages,
+        image: report.image,
         videos: report.videos,
         comments: report.comments || [],
-        // ✅ Resolution proof fields
         resolutionDescription: report.resolutionDescription,
         proofImages: report.proofImages || [],
         resolvedBy: report.resolvedBy,
@@ -521,7 +494,6 @@ exports.getAllResolvedReports = async (req, res) => {
   }
 };
 
-// return all resolved reports (from ResolvedReport collection)
 exports.getResolvedReports = async (req, res) => {
   try {
     const resolved = await ResolvedReport.find().lean();
@@ -532,7 +504,6 @@ exports.getResolvedReports = async (req, res) => {
   }
 };
 
-// return count of resolved reports (fast)
 exports.getResolvedReportsCount = async (req, res) => {
   try {
     const count = await ResolvedReport.countDocuments();
@@ -543,7 +514,6 @@ exports.getResolvedReportsCount = async (req, res) => {
   }
 };
 
-// Get a report by ID
 exports.getReport = async (req, res) => {
   try {
     const { id } = req.body;
@@ -560,7 +530,6 @@ exports.getReport = async (req, res) => {
   }
 };
 
-// Get reports by user
 exports.getReportByUser = async (req, res) => {
   try {
     const { id } = req.body;
@@ -580,7 +549,6 @@ exports.getReportByUser = async (req, res) => {
   }
 };
 
-// Get my reports
 exports.getMyReports = async (req, res) => {
   try {
     const userId = req.user?.userId;
@@ -754,11 +722,10 @@ exports.updateReport = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to update this report' });
     }
 
-    // ✅ Handle multiple image uploads for update
     if (req.files && req.files.length > 0) {
       const imageUrls = req.files.map(file => file.path);
       report.images = imageUrls;
-      report.image = imageUrls[0]; // Keep first image for backward compatibility
+      report.image = imageUrls[0];
     }
 
     report.title = title || report.title;
@@ -927,7 +894,6 @@ exports.rejectReport = async (req, res) => {
   }
 };
 
-// Add resolve report endpoint
 exports.resolveReport = async (req, res) => {
   try {
     const { reportId } = req.params;
@@ -935,7 +901,6 @@ exports.resolveReport = async (req, res) => {
 
     console.log('🔄 Resolving report:', reportId);
 
-    // Find the original report
     const report = await Report.findById(reportId).populate('user', 'fName lName email');
     
     if (!report) {
@@ -945,7 +910,6 @@ exports.resolveReport = async (req, res) => {
       });
     }
 
-    // ✅ Get original images from the report
     const originalImages = report.images && report.images.length > 0
       ? report.images
       : report.image
@@ -954,7 +918,6 @@ exports.resolveReport = async (req, res) => {
 
     console.log('📸 Original report images:', originalImages.length);
 
-    // ✅ Upload proof images to Cloudinary
     let proofImageUrls = [];
     if (req.files && req.files.length > 0) {
       const uploadPromises = req.files.map(file =>
@@ -970,7 +933,6 @@ exports.resolveReport = async (req, res) => {
       console.log(`✅ Uploaded ${proofImageUrls.length} proof images`);
     }
 
-    // ✅ Create resolved report entry with BOTH original and proof images
     const resolvedReport = new ResolvedReport({
       originalReportId: report._id,
       title: report.title,
@@ -980,13 +942,11 @@ exports.resolveReport = async (req, res) => {
       latitude: report.latitude,
       longitude: report.longitude,
       user: report.user,
-      // ✅ Store original images in multiple fields for compatibility
       originalImages: originalImages,
-      images: originalImages, // Also store in 'images' field
-      image: report.image, // Keep legacy single image field
+      images: originalImages,
+      image: report.image,
       videos: report.videos,
       comments: report.comments || [],
-      // ✅ Resolution data
       resolutionDescription: description,
       proofImages: proofImageUrls,
       resolvedBy: req.user.userId || req.user.id,
@@ -1004,7 +964,6 @@ exports.resolveReport = async (req, res) => {
       proofImages: proofImageUrls.length
     });
 
-    // ✅ Update original report status
     report.status = 'resolved';
     report.resolvedAt = new Date();
     await report.save();
@@ -1014,7 +973,7 @@ exports.resolveReport = async (req, res) => {
       message: 'Report resolved successfully',
       resolvedReport: {
         ...resolvedReport.toObject(),
-        images: originalImages, // Ensure images are included in response
+        images: originalImages,
         originalImages: originalImages,
         proofImages: proofImageUrls
       }
@@ -1030,15 +989,12 @@ exports.resolveReport = async (req, res) => {
   }
 };
 
-// Add these functions before the module.exports at the end of reportController.js
-
-// Get flagged reports
 exports.getFlaggedReports = async (req, res) => {
   try {
     console.log('🚩 Fetching flagged reports...');
     
     const flaggedReports = await Report.find({ 
-      'flags.0': { $exists: true } // Reports that have at least one flag
+      'flags.0': { $exists: true } 
     })
       .populate('user', 'fName lName email profilePicture')
       .populate('flags.userId', 'fName lName email')
@@ -1056,7 +1012,6 @@ exports.getFlaggedReports = async (req, res) => {
   }
 };
 
-// Flag a report
 exports.flagReport = async (req, res) => {
   try {
     const { reportId } = req.params;
@@ -1078,7 +1033,6 @@ exports.flagReport = async (req, res) => {
       });
     }
 
-    // Check if user already flagged this report
     const alreadyFlagged = report.flags?.some(
       flag => flag.userId.toString() === userId.toString()
     );
@@ -1090,7 +1044,6 @@ exports.flagReport = async (req, res) => {
       });
     }
 
-    // Add flag
     const newFlag = {
       userId,
       reason: reason.trim(),
@@ -1131,7 +1084,6 @@ exports.flagReport = async (req, res) => {
   }
 };
 
-// Dismiss a single flag
 exports.dismissFlag = async (req, res) => {
   try {
     const { reportId, userId } = req.params;
@@ -1144,7 +1096,6 @@ exports.dismissFlag = async (req, res) => {
       });
     }
 
-    // Remove flag from specific user
     report.flags = report.flags.filter(
       flag => flag.userId.toString() !== userId.toString()
     );
@@ -1172,7 +1123,6 @@ exports.dismissFlag = async (req, res) => {
   }
 };
 
-// Dismiss all flags for a report
 exports.dismissAllFlags = async (req, res) => {
   try {
     const { reportId } = req.params;
@@ -1208,7 +1158,6 @@ exports.dismissAllFlags = async (req, res) => {
   }
 };
 
-// AI Image Recognition
 exports.aiImageRecognition = async (req, res) => {
   try {
     console.log("🖼️ Starting AI Image Recognition with Bytez...");
@@ -1350,10 +1299,10 @@ module.exports = {
   approveReport: exports.approveReport,
   rejectReport: exports.rejectReport,
   resolveReport: exports.resolveReport,
-  getSummary: exports.getSummary, // ✅ Add this
-  getFlaggedReports: exports.getFlaggedReports, // ✅ Make sure this exists
-  flagReport: exports.flagReport, // ✅ Make sure this exists
-  dismissFlag: exports.dismissFlag, // ✅ Make sure this exists
-  dismissAllFlags: exports.dismissAllFlags, // ✅ Make sure this exists
-  aiImageRecognition: exports.aiImageRecognition // ✅ Make sure this exists
+  getSummary: exports.getSummary,
+  getFlaggedReports: exports.getFlaggedReports,
+  flagReport: exports.flagReport,
+  dismissFlag: exports.dismissFlag,
+  dismissAllFlags: exports.dismissAllFlags,
+  aiImageRecognition: exports.aiImageRecognition
 };
